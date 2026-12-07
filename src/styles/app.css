@@ -1,0 +1,139 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@clerk/ui/themes/shadcn.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans:
+    "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui,
+    -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif,
+    "Apple Color Emoji", "Segoe UI Emoji";
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+/*
+ * Warm-editorial light theme.
+ * Canvas #FAF9F5, surfaces #FFFFFF, deep teal primary #0F5C5C.
+ * Text pairs checked against the canvas for WCAG AA (>= 4.5:1).
+ */
+:root {
+  color-scheme: light;
+  --background: #faf9f5;
+  --foreground: #142a2b; /* 14.2:1 on canvas */
+  --card: #ffffff;
+  --card-foreground: #142a2b;
+  --popover: #ffffff;
+  --popover-foreground: #142a2b;
+  --primary: #0f5c5c; /* 7.4:1 on canvas */
+  --primary-foreground: #f7fbfa;
+  --secondary: #f1eee6;
+  --secondary-foreground: #1f3a3a;
+  --muted: #f1eee6;
+  --muted-foreground: #5a6866; /* 5.6:1 on canvas */
+  --accent: #e4efec;
+  --accent-foreground: #0d4f4f;
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --border: #e5e0d5;
+  --input: #ddd7ca;
+  --ring: #0d6e6e;
+  --chart-1: #0f5c5c;
+  --chart-2: #0d6e6e;
+  --chart-3: #3f8f86;
+  --chart-4: #b9854a;
+  --chart-5: #8a6f5a;
+  --radius: 0.625rem;
+}
+
+/*
+ * Deep slate dark theme.
+ * Canvas #0B1114, surfaces #111A1E, luminous teal primary.
+ */
+.dark {
+  color-scheme: dark;
+  --background: #0b1114;
+  --foreground: #e6eeec; /* 15.6:1 on canvas */
+  --card: #111a1e;
+  --card-foreground: #e6eeec;
+  --popover: #111a1e;
+  --popover-foreground: #e6eeec;
+  --primary: #3ec2b1; /* 8.9:1 on canvas */
+  --primary-foreground: #04201d;
+  --secondary: #18242a;
+  --secondary-foreground: #dce6e4;
+  --muted: #18242a;
+  --muted-foreground: #95a7a7; /* 7.4:1 on canvas */
+  --accent: #133331;
+  --accent-foreground: #a8ece2;
+  --destructive: #f2685c;
+  --destructive-foreground: #1b0605;
+  --border: #233238;
+  --input: #2a3a41;
+  --ring: #3ec2b1;
+  --chart-1: #3ec2b1;
+  --chart-2: #2a9d8f;
+  --chart-3: #7dd3c7;
+  --chart-4: #e0a96d;
+  --chart-5: #b79b85;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    @apply scroll-smooth;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+    transition:
+      background-color 200ms ease,
+      color 200ms ease;
+  }
+
+  /* Disables transitions for one frame while the theme class flips. */
+  .theme-switching,
+  .theme-switching * {
+    transition: none !important;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      transition-duration: 1ms !important;
+    }
+  }
+}

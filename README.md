@@ -1,0 +1,180 @@
+# Company Farewell Awards
+
+A full-stack Company Nomination Award application built with **TanStack Start**, **Neon PostgreSQL + Drizzle ORM**, **Clerk Authentication (Google OAuth + Organization-gated Admin)**, **shadcn/ui**, and **Alchemy.run** (Cloudflare Workers deployment).
+
+---
+
+## Features
+
+- **Typeform-Style Nomination Experience**: One-question-at-a-time ballot flow with progress tracking, keyboard shortcuts (`A`–`Z`, `Enter`, arrow navigation), search filtering, and a final review step before locking in selections.
+- **Cascading Division → Person Single-Choice Voting**: Voters first select their own division during onboarding, then nominate exactly **one person per active award category** by picking the nominee's division and person.
+- **Atomic One-Time Submission Lock**: Submitting a ballot atomically claims `voter_profiles.has_submitted = false -> true` on the server before inserting nominations, preventing duplicate submissions and rendering a read-only submission receipt afterward.
+- **3-Tier Grading & Tie-Breaker Engine**:
+  1. **Tier 1 — Total Votes (`most_votes`)**: Nominee with the highest total vote count wins.
+  2. **Tier 2 — Cross-Division Votes (`cross_division_tiebreak`)**: If tied on total votes, the nominee with more votes cast by voters from *other* divisions (`voter_division_id !== nominee_division_id`) wins.
+  3. **Tier 3 — Admin Tie-Breaker (`admin_tiebreak` / `pending_admin_tiebreak`)**: If still tied on both total and cross-division votes, an admin selects the winner from the tied finalists in `/admin` with an optional note. Stale tie-breaker selections are automatically ignored if standings change.
+- **Locked & Scheduled Results Reveal (`/results`)**: Results stay strictly gated on the server until an admin opens them manually or the scheduled `resultsRevealAt` timestamp passes. While locked, voters see a live countdown and participation summary — **zero winner, nominee, or vote breakdown fields are returned by the server**.
+- **Clerk Organization-Gated Admin Panel (`/admin`)**: Every admin server function enforces `requireAdmin()`, allowing authorized committee members to manage event settings, voting/results reveal controls, divisions, people (including bulk line-by-line import), active categories, live vote tallies, and tie-breaker resolutions.
+- **System / Light / Dark Theme Switcher**: Supports `system`, `light`, and `dark` modes with a pre-hydration theme script to prevent flash of unstyled content.
+
+---
+
+## Tech Stack
+
+- **Framework**: TanStack Start + TanStack Router + React 19 + Vite 8
+- **UI**: shadcn/ui (`new-york` style, Radix UI, Lucide icons) + Tailwind CSS v4
+- **Auth**: Clerk (`@clerk/tanstack-react-start`, Google OAuth SSO, Clerk Organizations)
+- **Database**: Neon Serverless PostgreSQL (`@neondatabase/serverless`) + Drizzle ORM (`drizzle-orm`, `drizzle-kit`)
+- **Deployment / IaC**: Alchemy.run (`alchemy`, `@alchemy.run/cloudflare`, optional `@alchemy.run/neon`)
+
+---
+
+## Prerequisites
+
+- **Node.js 24+**
+- **Bun 1.3+**
+
+> **Windows `nvm` Note**: If your default system `node` is older than v24 (for example, v16), switch to Node 24 before running commands or prepend your Node 24 binary directory to `PATH`:
+>
+> ```powershell
+> nvm use 24
+> # Or for the current PowerShell session:
+> $env:PATH = "$env:APPDATA\nvm\v24.20.0;" + $env:PATH
+> ```
+
+Install dependencies:
+
+```bash
+bun install
+```
+
+---
+
+## Environment Variables
+
+Copy `.env.example` to `.env` and populate the values:
+
+```bash
+cp .env.example .env
+```
+
+| Variable | Required | Description |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | Neon PostgreSQL connection string (e.g. `postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require`). |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Yes | Clerk Publishable Key (`pk_test_...` or `pk_live_...`) from **Clerk Dashboard → API Keys**. |
+| `CLERK_SECRET_KEY` | Yes | Clerk Secret Key (`sk_test_...` or `sk_live_...`) from **Clerk Dashboard → API Keys**. |
+| `ADMIN_CLERK_ORG_IDS` | Optional | Comma-separated list of Clerk Organization IDs or slugs granted Admin access (e.g. `org_2abc123456,committee-admins`). If left empty, **any** authenticated member of **any** Clerk Organization in this Clerk application is granted Admin access. |
+
+> If required variables are missing, the app boots cleanly into an interactive **Setup Checklist** screen showing which keys still need to be configured.
+
+---
+
+## Clerk Dashboard Setup Checklist
+
+Follow these steps in the [Clerk Dashboard](https://dashboard.clerk.com/) to match the app's security model:
+
+1. **Google-Only Authentication**:
+   - Go to **Configure → SSO connections** (Social Connections) and enable **Google**.
+   - Under **User & authentication → Email, phone, username**, disable Email/Password and any other providers so employees sign in exclusively with Google.
+2. **Organizations (Admin-Only Gating)**:
+   - Go to **Configure → Organization settings** and enable **Organizations**.
+   - **CRITICAL**: Explicitly **DISABLE "Allow users to create organizations"**. This app intentionally omits all Clerk organization-creation UI, and disabling self-service creation in Clerk ensures regular voters cannot create an organization to grant themselves admin access.
+3. **Create Your Admin Organization**:
+   - In the Clerk Dashboard under **Organizations**, create your committee organization (e.g., `Award Committee` / slug `committee-admins`) and invite/add your admin team members.
+   - *(Recommended)* Copy the Organization ID (`org_...`) or slug into `ADMIN_CLERK_ORG_IDS` in `.env` for explicit allowlisting.
+4. **Redirect / Callback URLs**:
+   - Google OAuth uses `/sso-callback` as the redirect callback route (and returns signed-in users to `/`, with `/sign-in` as the sign-in route).
+   - If you configure allowed redirect URLs or custom OAuth credentials in Clerk / Google Cloud Console, ensure your domain's `/sso-callback` route is permitted (e.g. `http://localhost:5173/sso-callback` locally and `https://<your-domain>/sso-callback` in production).
+
+---
+
+## Neon PostgreSQL Setup
+
+1. Create a PostgreSQL database in [Neon](https://neon.tech/) and copy the connection string into `DATABASE_URL` in `.env`.
+2. Push the Drizzle schema (`src/db/schema.ts`) to your Neon database:
+
+   ```bash
+   bun run db:push
+   ```
+
+   *(If you prefer versioned SQL migrations, you can generate them into `./drizzle` with `bun run db:generate`.)*
+
+3. *(Optional)* Seed sample data (5 divisions, 15 nominees, 4 award categories, and default event settings — safe to re-run idempotently):
+
+   ```bash
+   bun run db:seed
+   ```
+
+---
+
+## Local Development & Testing
+
+Start the local development server:
+
+```bash
+bun run dev
+```
+
+Run verification commands:
+
+```bash
+# Run the unit test suite (grading, tie-breakers, schedule reveal, env/format helpers)
+bun test
+
+# Run TypeScript typechecking across app, server, DB, Vite, Drizzle, and Alchemy config
+bunx tsc --noEmit
+# (or: bun run typecheck)
+
+# Build client + SSR production bundles
+bun run build
+```
+
+---
+
+## Alchemy.run Deployment (Cloudflare + Optional Neon)
+
+This project includes an [Alchemy.run](https://alchemy.run/) stack in [`alchemy.run.ts`](./alchemy.run.ts) that deploys the TanStack Start Vite app to Cloudflare Workers using `Cloudflare.Website.Vite`, reading `DATABASE_URL`, `CLERK_SECRET_KEY`, `VITE_CLERK_PUBLISHABLE_KEY`, and `ADMIN_CLERK_ORG_IDS` from `.env` or environment variables.
+
+1. **Configure your Cloudflare profile**:
+
+   ```bash
+   bunx alchemy profile edit --add Cloudflare
+   ```
+
+2. **Preview the deployment plan**:
+
+   ```bash
+   bun run alchemy:plan
+   ```
+
+3. **Deploy to Cloudflare**:
+
+   ```bash
+   bun run alchemy:deploy
+   ```
+
+4. **Local Alchemy dev mode**:
+
+   ```bash
+   bun run alchemy:dev
+   ```
+
+### Optional: Provisioning Neon via Alchemy (`@alchemy.run/neon`)
+
+[`alchemy.run.ts`](./alchemy.run.ts) includes a commented template showing how to provision a Neon Postgres project and branch directly alongside the Cloudflare deployment using `@alchemy.run/neon`:
+
+- Uncomment the `Neon` and `Layer` imports plus the `Neon.Project` and `Neon.Branch` resource blocks in `alchemy.run.ts`.
+- Replace `providers: Cloudflare.providers()` with `providers: Layer.mergeAll(Cloudflare.providers(), Neon.providers())`.
+- Add your Neon credentials to your Alchemy profile (`bunx alchemy profile edit --add Neon`) before running `bun run alchemy:plan` and `bun run alchemy:deploy`.
+
+---
+
+## Key Routes
+
+| Route | Access | Purpose |
+| --- | --- | --- |
+| `/` | Signed-in users | Division onboarding, Typeform nomination wizard, or submitted ballot receipt |
+| `/sign-in` | Public | Google-only sign-in entry point |
+| `/sso-callback` | Public | Clerk OAuth redirect callback handler |
+| `/results` | Signed-in users | Locked countdown screen (while closed) or full award showcase & vote breakdown (once revealed) |
+| `/admin` | Clerk Org members only | Event settings, voting/reveal controls, divisions, people, categories, standings, and tie-breaker resolution |

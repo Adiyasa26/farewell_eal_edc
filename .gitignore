@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build & Framework outputs
+.output/
+.vinxi/
+.tanstack/
+dist/
+build/
+
+# Alchemy state & artifacts
+.alchemy/
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.dev.vars
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
