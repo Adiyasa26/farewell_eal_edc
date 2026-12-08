@@ -3,6 +3,7 @@ node_modules/
 
 # Build & Framework outputs
 .output/
+.vercel/
 .vinxi/
 .tanstack/
 dist/

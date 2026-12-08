@@ -3,6 +3,9 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
@@ -28,6 +31,7 @@
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.45.4",
     "lucide-react": "^1.88.0",
+    "nitro": "^3.0.261103-rc",
     "radix-ui": "^1.8.3",
     "react": "^19.3.1",
     "react-day-picker": "^10.0.2",

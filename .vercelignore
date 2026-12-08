@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+.alchemy
+.agents
+.output
+.tanstack
+.vinxi
+dist
+node_modules

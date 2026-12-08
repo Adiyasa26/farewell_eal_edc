@@ -60,10 +60,11 @@ cp .env.example .env
 
 | Variable | Required | Description |
 | --- | --- | --- |
-| `DATABASE_URL` | Yes | Neon PostgreSQL connection string (e.g. `postgresql://user:password@ep-example.us-east-2.aws.neon.tech/neondb?sslmode=require`). |
-| `VITE_CLERK_PUBLISHABLE_KEY` | Yes | Clerk Publishable Key (`pk_test_...` or `pk_live_...`) from **Clerk Dashboard → API Keys**. |
-| `CLERK_SECRET_KEY` | Yes | Clerk Secret Key (`sk_test_...` or `sk_live_...`) from **Clerk Dashboard → API Keys**. |
-| `ADMIN_CLERK_ORG_IDS` | Optional | Comma-separated list of Clerk Organization IDs or slugs granted Admin access (e.g. `org_2abc123456,committee-admins`). If left empty, **any** authenticated member of **any** Clerk Organization in this Clerk application is granted Admin access. |
+| `DATABASE_URL` | Yes | Neon PostgreSQL **pooled** (`-pooler`) connection string for serverless app runtime (e.g. `postgresql://user:password@ep-example-123456-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require`). |
+| `DIRECT_DATABASE_URL` | Optional | Neon **direct (unpooled)** connection string used only by `drizzle-kit` (`db:push` / `db:generate`). Falls back to `DATABASE_URL` if unset. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Yes | Clerk Publishable Key (`pk_test_...` locally, `pk_live_...` in production) from **Clerk Dashboard → API Keys**. |
+| `CLERK_SECRET_KEY` | Yes | Clerk Secret Key (`sk_test_...` locally, `sk_live_...` in production) from **Clerk Dashboard → API Keys**. |
+| `ADMIN_CLERK_ORG_IDS` | Optional | Comma-separated list of Clerk Organization IDs or slugs granted Admin access (e.g. `org_2abc123456,committee-admins`). Note: Clerk Production issues new `org_...` IDs. If left empty, **any** authenticated member of **any** Clerk Organization in this Clerk application is granted Admin access. |
 
 > If required variables are missing, the app boots cleanly into an interactive **Setup Checklist** screen showing which keys still need to be configured.
 
@@ -128,6 +129,66 @@ bunx tsc --noEmit
 # Build client + SSR production bundles
 bun run build
 ```
+
+---
+
+## Production Deployment (Vercel + Neon Prod + Clerk Prod)
+
+This app builds with **Nitro** (`nitro/vite` in [`vite.config.ts`](./vite.config.ts)) and pins Node.js `24.x` via `package.json`, allowing zero-config deployment to **Vercel Functions (Fluid Compute)** using [`vercel.json`](./vercel.json).
+
+### 1. Neon Production Database
+
+1. Create a dedicated **Production** Neon project or a `production` branch in the [Neon Console](https://console.neon.tech/).
+2. Copy both connection strings from Neon:
+   - **Pooled** URL (hostname contains `-pooler`) → set as `DATABASE_URL` in Vercel.
+   - **Direct (unpooled)** URL → optionally use as `DIRECT_DATABASE_URL` locally when running Drizzle pushes/migrations.
+3. Push the schema to Neon Production from your terminal (PowerShell example):
+
+   ```powershell
+   $env:DIRECT_DATABASE_URL = "postgresql://...unpooled-prod-url..."
+   bun run db:push
+   ```
+
+   *(Do **not** run `bun run db:seed` against Production unless you want the sample dummy divisions, people, and categories inserted into your live database.)*
+
+### 2. Clerk Production Instance
+
+> **Custom Domain Requirement:** Clerk Production instances **cannot** run on shared `*.vercel.app` subdomains. You must attach a custom domain you own (or switch back to Clerk Development keys `pk_test_` / `sk_test_` if temporarily testing on `*.vercel.app`).
+
+1. **Create Production Instance & Verify Domain**:
+   - In the [Clerk Dashboard](https://dashboard.clerk.com/), switch from **Development** to **Create production instance** (or run `bunx clerk@latest auth login` followed by `bunx clerk@latest deploy --mode agent --domain <your-domain>`).
+   - Under **Configure → Domains**, set your custom domain (e.g. `awards.yourcompany.com`) and add the Clerk **CNAME / TXT DNS records** at your DNS provider until verified.
+2. **Configure Custom Google Cloud OAuth Credentials**:
+   - Clerk's shared development Google OAuth keys are disabled in Production.
+   - In [Google Cloud Console](https://console.cloud.google.com/) → **APIs & Services → Credentials**, create an **OAuth client ID** (**Web application**):
+     - **Authorized JavaScript origins**: `https://<your-domain>`
+     - **Authorized redirect URIs**: paste the exact **Authorized Redirect URI** shown in **Clerk Dashboard (Production) → Configure → SSO connections → Google** (with **Use custom credentials** enabled).
+   - Paste the Google **Client ID** and **Client Secret** back into Clerk Production's Google SSO settings.
+   - Ensure Email/Password and all other login methods remain disabled so users sign in exclusively with Google.
+3. **Recreate Organizations & Admin Allowlist in Production**:
+   - Development Organizations do not automatically migrate to Production.
+   - In the **Production** Clerk instance, enable **Organizations** and **DISABLE "Allow users to create organizations"**.
+   - Create your admin committee organization in Production, add your admin accounts, and copy the **new** Production `org_...` ID for `ADMIN_CLERK_ORG_IDS`.
+4. **Copy Live API Keys**:
+   - Copy `pk_live_...` (`VITE_CLERK_PUBLISHABLE_KEY`) and `sk_live_...` (`CLERK_SECRET_KEY`) from **Production → API Keys**.
+
+### 3. Vercel Deployment
+
+1. **Create / Import Project**:
+   - Either import `https://github.com/Adiyasa26/farewell_eal_edc` in the [Vercel Dashboard](https://vercel.com/new) (recommended for Git-based deploys), **or** deploy via CLI:
+     ```bash
+     vercel login
+     vercel --prod
+     ```
+   - Vercel detects `framework: "tanstack-start"` from [`vercel.json`](./vercel.json) and `bun.lock` (`bun install`).
+2. **Set Production Environment Variables** in **Vercel Project Settings → Environment Variables** (scoped to **Production**):
+   - `DATABASE_URL` = Neon Production **pooled** (`-pooler`) URL
+   - `VITE_CLERK_PUBLISHABLE_KEY` = Clerk Production `pk_live_...`
+   - `CLERK_SECRET_KEY` = Clerk Production `sk_live_...`
+   - `ADMIN_CLERK_ORG_IDS` = Production Clerk Organization ID(s) / slug(s)
+3. **Attach Custom Domain & Redeploy**:
+   - Add your custom domain under **Vercel Project Settings → Domains** and configure its DNS record alongside your Clerk DNS records.
+   - **Important:** Vite inlines `VITE_CLERK_PUBLISHABLE_KEY` at build time — if you add or update `VITE_CLERK_PUBLISHABLE_KEY` after an initial build, trigger a **Redeploy** (with build cache cleared) so the client bundle receives the live key.
 
 ---
 
