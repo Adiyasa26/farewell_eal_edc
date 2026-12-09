@@ -184,7 +184,7 @@ function TieCenterpiece({ result, isAdmin, sessionId }: { result: CategoryResult
       <ResolutionBadge resolution={result.resolution} />
       {isAdmin && (
         <Button asChild variant="outline">
-          <Link to="/admin" search={{ session: sessionId }}>
+          <Link to="/admin/sessions/$sessionId/results" params={{ sessionId }}>
             <GavelIcon data-icon="inline-start" />
             Resolve in Admin
           </Link>

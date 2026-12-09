@@ -22,7 +22,6 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
-import type { AdminDivision, AdminPerson } from '@/lib/app-types'
 
 /** Dialog shell that remounts its form on every open so fields start fresh. */
 export interface DialogControlProps {
@@ -77,12 +76,28 @@ export interface DivisionFormValues {
   description: string | null
 }
 
+/** Minimal division shape the dialogs need (group workspace or session data). */
+export interface DivisionLike {
+  id: string
+  name: string
+  description?: string | null
+}
+
+/** Minimal person shape the dialogs need. */
+export interface PersonLike {
+  id: string
+  divisionId: string
+  name: string
+  roleTitle: string | null
+  avatarUrl: string | null
+}
+
 export function DivisionDialog({
   division,
   onSave,
   ...control
 }: DialogControlProps & {
-  division?: AdminDivision
+  division?: DivisionLike
   onSave: (values: DivisionFormValues) => Promise<boolean>
 }) {
   return (
@@ -96,7 +111,7 @@ function DivisionForm({
   division,
   onSave,
 }: {
-  division?: AdminDivision
+  division?: DivisionLike
   onSave: (values: DivisionFormValues) => Promise<unknown>
 }) {
   const [name, setName] = useState(division?.name ?? '')
@@ -155,20 +170,20 @@ export interface PersonFormValues {
 }
 
 export function PersonDialog({
-  trigger,
   person,
   defaultDivisionId,
   divisions,
   onSave,
-}: {
-  trigger: ReactNode
-  person?: AdminPerson
+  ...control
+}: DialogControlProps & {
+  person?: PersonLike
   defaultDivisionId: string
-  divisions: AdminDivision[]
+  /** Only divisions the person may live in (the same nominee group). */
+  divisions: DivisionLike[]
   onSave: (values: PersonFormValues) => Promise<boolean>
 }) {
   return (
-    <FormDialog trigger={trigger}>
+    <FormDialog {...control}>
       {(close) => (
         <PersonForm
           person={person}
@@ -196,9 +211,9 @@ function PersonForm({
   divisions,
   onSave,
 }: {
-  person?: AdminPerson
+  person?: PersonLike
   defaultDivisionId: string
-  divisions: AdminDivision[]
+  divisions: DivisionLike[]
   onSave: (values: PersonFormValues) => Promise<unknown>
 }) {
   const [name, setName] = useState(person?.name ?? '')
@@ -228,7 +243,7 @@ function PersonForm({
       <DialogHeader>
         <DialogTitle>{person ? 'Edit person' : 'Add person'}</DialogTitle>
         <DialogDescription>
-          {person ? 'Change details or move this person to another division.' : 'Add someone who can be nominated.'}
+          {person ? 'Change details or move this person to another division in this group.' : 'Add someone who can be nominated.'}
         </DialogDescription>
       </DialogHeader>
       <FieldGroup className="gap-5">
@@ -288,16 +303,15 @@ function PersonForm({
 }
 
 export function BulkAddPeopleDialog({
-  trigger,
   divisionName,
   onSave,
-}: {
-  trigger: ReactNode
+  ...control
+}: DialogControlProps & {
   divisionName: string
   onSave: (names: string[]) => Promise<boolean>
 }) {
   return (
-    <FormDialog trigger={trigger}>
+    <FormDialog {...control}>
       {(close) => (
         <BulkAddForm divisionName={divisionName} onSave={async (names) => (await onSave(names)) && close()} />
       )}

@@ -15,11 +15,21 @@ export type { ResultsAccessMode } from '../lib/session-access'
 export const DEFAULT_SESSION_NAME = 'EAL EDC FAREWELL'
 export const DEFAULT_SESSION_SUBTITLE =
   'Celebrate the people who made this journey unforgettable.'
+export const DEFAULT_NOMINEE_GROUP_NAME = 'EAL EDC Directory'
 
 const createdAt = () =>
   timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 const updatedAt = () =>
   timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+
+/** Reusable directory of divisions and people that can be attached to sessions. */
+export const nomineeGroups = pgTable('nominee_groups', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  name: text('name').notNull().unique(),
+  description: text('description'),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})
 
 /**
  * One awards event. Exactly one session may be active (live to voters);
@@ -31,6 +41,9 @@ export const sessions = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     name: text('name').notNull().default(DEFAULT_SESSION_NAME),
     subtitle: text('subtitle').notNull().default(DEFAULT_SESSION_SUBTITLE),
+    nomineeGroupId: uuid('nominee_group_id').references(() => nomineeGroups.id, {
+      onDelete: 'restrict',
+    }),
     isActive: boolean('is_active').notNull().default(false),
     votingOpen: boolean('voting_open').notNull().default(true),
     resultsOpen: boolean('results_open').notNull().default(false),
@@ -49,15 +62,24 @@ export const sessions = pgTable(
   ],
 )
 
-/** Reusable company directory: divisions. */
-export const divisions = pgTable('divisions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  name: text('name').notNull().unique(),
-  description: text('description'),
-  sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: createdAt(),
-  updatedAt: updatedAt(),
-})
+/** Reusable company directory: divisions scoped to a nominee group. */
+export const divisions = pgTable(
+  'divisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    groupId: uuid('group_id').references(() => nomineeGroups.id, {
+      onDelete: 'cascade',
+    }),
+    name: text('name').notNull(),
+    description: text('description'),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('divisions_group_id_name_idx').on(table.groupId, table.name),
+  ],
+)
 
 /** Reusable company directory: people, grouped by division. */
 export const people = pgTable(
@@ -88,28 +110,6 @@ export const categories = pgTable('categories', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
-
-/** Divisions taking part in a session. */
-export const sessionDivisions = pgTable(
-  'session_divisions',
-  {
-    id: uuid('id').primaryKey().defaultRandom(),
-    sessionId: uuid('session_id')
-      .notNull()
-      .references(() => sessions.id, { onDelete: 'cascade' }),
-    divisionId: uuid('division_id')
-      .notNull()
-      .references(() => divisions.id, { onDelete: 'cascade' }),
-    sortOrder: integer('sort_order').notNull().default(0),
-    createdAt: createdAt(),
-  },
-  (table) => [
-    uniqueIndex('session_divisions_session_division_idx').on(
-      table.sessionId,
-      table.divisionId,
-    ),
-  ],
-)
 
 /** A session's ballot: library categories with per-session order, toggle and tie-breaker. */
 export const sessionCategories = pgTable(
@@ -204,11 +204,11 @@ export const sessionNominations = pgTable(
   ],
 )
 
+export type NomineeGroupRow = typeof nomineeGroups.$inferSelect
 export type SessionRow = typeof sessions.$inferSelect
 export type DivisionRow = typeof divisions.$inferSelect
 export type PersonRow = typeof people.$inferSelect
 export type CategoryRow = typeof categories.$inferSelect
-export type SessionDivisionRow = typeof sessionDivisions.$inferSelect
 export type SessionCategoryRow = typeof sessionCategories.$inferSelect
 export type SessionVoterRow = typeof sessionVoters.$inferSelect
 export type SessionNominationRow = typeof sessionNominations.$inferSelect

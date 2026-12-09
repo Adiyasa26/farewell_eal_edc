@@ -11,7 +11,7 @@ export interface AdminActionOptions {
 
 /**
  * Runs an admin mutation with a pending key, toast feedback, and a route
- * refresh so every panel re-reads the dashboard data. Resolves to `true` on
+ * refresh so every panel re-reads the admin route data (shell counts and nested pages). Resolves to `true` on
  * success so dialogs know when to close.
  */
 export function useAdminAction() {
@@ -33,7 +33,7 @@ export function useAdminAction() {
           invalidateBootstrapCache()
           await router.invalidate()
         } else {
-          await router.invalidate({ filter: (match) => match.routeId === '/admin' })
+          await router.invalidate({ filter: (match) => match.routeId.startsWith('/admin') })
         }
         return true
       } catch (error) {

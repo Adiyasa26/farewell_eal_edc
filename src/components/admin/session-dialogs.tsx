@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { Checkbox } from '@/components/ui/checkbox'
 import { DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
   Field,
@@ -7,10 +6,12 @@ import {
   FieldDescription,
   FieldGroup,
   FieldLabel,
-  FieldSet,
   FieldLegend,
+  FieldSet,
 } from '@/components/ui/field'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   Select,
   SelectContent,
@@ -21,30 +22,51 @@ import {
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import type { AdminSessionSummary } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
+import { buildCopyName } from '@/lib/nominee-groups'
 import { DialogActions, FormDialog, type DialogControlProps } from './people-dialogs'
 
 const DEFAULT_SUBTITLE = 'Celebrate the people who made this journey unforgettable.'
+const NO_GROUP = '__none__'
 
+/** A session that can be copied from (hub summaries or workspace `allSessions`). */
+export interface SessionSourceOption {
+  id: string
+  name: string
+  subtitle: string
+  categoriesCount: number
+  nomineeGroupName?: string | null
+}
+
+/** A nominee group that a new session can use. */
+export interface NomineeGroupOption {
+  id: string
+  name: string
+  divisionsCount: number
+  peopleCount: number
+}
+
+/** Payload for `createSession`. */
 export interface CreateSessionValues {
   name: string
   subtitle: string
   activate: boolean
   copyFromSessionId: string | null
-  includeAllDivisions: boolean
+  nomineeGroupId?: string | null
   includeAllCategories: boolean
 }
 
-/** New session: reuse another session's setup or start from the whole library. */
+/** New session: start fresh with a nominee group, or copy another session's setup. */
 export function CreateSessionDialog({
   sessions,
+  nomineeGroups,
   copyFromSessionId,
   onCreate,
   ...control
 }: DialogControlProps & {
-  sessions: AdminSessionSummary[]
-  /** Pre-selects "Reuse setup from" (used by Duplicate). */
+  sessions: SessionSourceOption[]
+  nomineeGroups: NomineeGroupOption[]
+  /** Pre-selects "Copy setup from" (used by Duplicate). */
   copyFromSessionId?: string | null
   onCreate: (values: CreateSessionValues) => Promise<boolean>
 }) {
@@ -53,6 +75,7 @@ export function CreateSessionDialog({
       {(close) => (
         <CreateSessionForm
           sessions={sessions}
+          nomineeGroups={nomineeGroups}
           copyFromSessionId={copyFromSessionId ?? null}
           onCreate={async (values) => (await onCreate(values)) && close()}
         />
@@ -63,25 +86,35 @@ export function CreateSessionDialog({
 
 function CreateSessionForm({
   sessions,
+  nomineeGroups,
   copyFromSessionId,
   onCreate,
 }: {
-  sessions: AdminSessionSummary[]
+  sessions: SessionSourceOption[]
+  nomineeGroups: NomineeGroupOption[]
   copyFromSessionId: string | null
   onCreate: (values: CreateSessionValues) => Promise<unknown>
 }) {
   const source = copyFromSessionId ? sessions.find((session) => session.id === copyFromSessionId) : undefined
-  const [name, setName] = useState(source ? `${source.name} (copy)` : '')
+  const [name, setName] = useState(
+    source
+      ? buildCopyName(
+          source.name,
+          sessions.map((session) => session.name),
+        )
+      : '',
+  )
   const [subtitle, setSubtitle] = useState(source?.subtitle ?? DEFAULT_SUBTITLE)
-  const [reuse, setReuse] = useState(Boolean(source))
-  const [reuseFromId, setReuseFromId] = useState<string>(source?.id ?? sessions[0]?.id ?? '')
-  const [includeAll, setIncludeAll] = useState(true)
+  const [mode, setMode] = useState<'fresh' | 'copy'>(source ? 'copy' : 'fresh')
+  const [copyFromId, setCopyFromId] = useState<string>(source?.id ?? sessions[0]?.id ?? '')
+  const [groupId, setGroupId] = useState<string>(nomineeGroups[0]?.id ?? NO_GROUP)
+  const [includeAllCategories, setIncludeAllCategories] = useState(true)
   const [activate, setActivate] = useState(false)
   const [pending, setPending] = useState(false)
 
-  const canReuse = sessions.length > 0
-  const reuseSource = sessions.find((session) => session.id === reuseFromId)
-  const isValid = name.trim().length > 0 && (!reuse || Boolean(reuseSource))
+  const canCopy = sessions.length > 0
+  const copySource = sessions.find((session) => session.id === copyFromId)
+  const isValid = name.trim().length > 0 && (mode === 'fresh' || Boolean(copySource))
 
   return (
     <form
@@ -90,21 +123,31 @@ function CreateSessionForm({
         event.preventDefault()
         if (!isValid || pending) return
         setPending(true)
-        await onCreate({
-          name: name.trim(),
-          subtitle: subtitle.trim(),
-          activate,
-          copyFromSessionId: reuse && reuseSource ? reuseSource.id : null,
-          includeAllDivisions: !reuse && includeAll,
-          includeAllCategories: !reuse && includeAll,
-        })
+        await onCreate(
+          mode === 'copy' && copySource
+            ? {
+                name: name.trim(),
+                subtitle: subtitle.trim(),
+                activate,
+                copyFromSessionId: copySource.id,
+                includeAllCategories: false,
+              }
+            : {
+                name: name.trim(),
+                subtitle: subtitle.trim(),
+                activate,
+                copyFromSessionId: null,
+                nomineeGroupId: groupId === NO_GROUP ? null : groupId,
+                includeAllCategories,
+              },
+        )
         setPending(false)
       }}
     >
       <DialogHeader>
         <DialogTitle>{source ? 'Duplicate session' : 'Create session'}</DialogTitle>
         <DialogDescription>
-          Sessions reuse divisions, people and categories from the library. Votes always start empty.
+          Each session uses one Nominee Group and a ballot of reusable categories. Votes always start empty.
         </DialogDescription>
       </DialogHeader>
       <FieldGroup className="gap-5">
@@ -131,23 +174,67 @@ function CreateSessionForm({
         </Field>
 
         <FieldSet className="gap-4">
-          <FieldLegend variant="label">Ballot setup</FieldLegend>
-          <Field orientation="horizontal">
-            <Checkbox
-              id="session-reuse"
-              checked={reuse}
-              disabled={!canReuse}
-              onCheckedChange={(checked) => setReuse(checked === true)}
-            />
-            <FieldContent>
-              <FieldLabel htmlFor="session-reuse">Reuse setup from an existing session</FieldLabel>
-              <FieldDescription>Copies its divisions, categories, order and enabled toggles.</FieldDescription>
-            </FieldContent>
-          </Field>
-          {reuse && (
+          <FieldLegend variant="label">Setup</FieldLegend>
+          <RadioGroup value={mode} onValueChange={(value) => setMode(value === 'copy' ? 'copy' : 'fresh')}>
+            <Field orientation="horizontal">
+              <RadioGroupItem value="fresh" id="session-mode-fresh" />
+              <FieldContent>
+                <FieldLabel htmlFor="session-mode-fresh">Start fresh</FieldLabel>
+                <FieldDescription>Pick a Nominee Group and start from the category library.</FieldDescription>
+              </FieldContent>
+            </Field>
+            <Field orientation="horizontal" data-disabled={!canCopy || undefined}>
+              <RadioGroupItem value="copy" id="session-mode-copy" disabled={!canCopy} />
+              <FieldContent>
+                <FieldLabel htmlFor="session-mode-copy">Copy setup from an existing session</FieldLabel>
+                <FieldDescription>Reuses its Nominee Group, categories, order and ballot toggles.</FieldDescription>
+              </FieldContent>
+            </Field>
+          </RadioGroup>
+
+          {mode === 'fresh' ? (
+            <>
+              <Field>
+                <FieldLabel htmlFor="session-group">Nominee Group</FieldLabel>
+                <Select value={groupId} onValueChange={setGroupId}>
+                  <SelectTrigger id="session-group" className="w-full">
+                    <SelectValue placeholder="Choose a nominee group" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {nomineeGroups.map((group) => (
+                        <SelectItem key={group.id} value={group.id}>
+                          {group.name} · {pluralize(group.divisionsCount, 'division')},{' '}
+                          {pluralize(group.peopleCount, 'person', 'people')}
+                        </SelectItem>
+                      ))}
+                      <SelectItem value={NO_GROUP}>No group yet (assign later)</SelectItem>
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <FieldDescription>
+                  {nomineeGroups.length === 0
+                    ? 'No nominee groups exist yet. Create one in Nominees, then assign it to this session.'
+                    : 'Voters register to a division in this group. You can switch groups until the first voter registers.'}
+                </FieldDescription>
+              </Field>
+              <Field orientation="horizontal">
+                <Checkbox
+                  id="session-include-all"
+                  checked={includeAllCategories}
+                  onCheckedChange={(checked) => setIncludeAllCategories(checked === true)}
+                />
+                <FieldContent>
+                  <FieldLabel htmlFor="session-include-all">Include every library category</FieldLabel>
+                  <FieldDescription>Attach the whole category library now. You can fine-tune it afterwards.</FieldDescription>
+                </FieldContent>
+              </Field>
+            </>
+          ) : (
             <Field>
-              <Select value={reuseFromId} onValueChange={setReuseFromId}>
-                <SelectTrigger className="w-full" aria-label="Session to reuse">
+              <FieldLabel htmlFor="session-copy-from">Copy from</FieldLabel>
+              <Select value={copyFromId} onValueChange={setCopyFromId}>
+                <SelectTrigger id="session-copy-from" className="w-full">
                   <SelectValue placeholder="Pick a session" />
                 </SelectTrigger>
                 <SelectContent>
@@ -155,6 +242,7 @@ function CreateSessionForm({
                     {sessions.map((session) => (
                       <SelectItem key={session.id} value={session.id}>
                         {session.name} · {pluralize(session.categoriesCount, 'category', 'categories')}
+                        {session.nomineeGroupName ? ` · ${session.nomineeGroupName}` : ''}
                       </SelectItem>
                     ))}
                   </SelectGroup>
@@ -162,24 +250,12 @@ function CreateSessionForm({
               </Select>
             </Field>
           )}
-          <Field orientation="horizontal" data-disabled={reuse || undefined}>
-            <Checkbox
-              id="session-include-all"
-              checked={!reuse && includeAll}
-              disabled={reuse}
-              onCheckedChange={(checked) => setIncludeAll(checked === true)}
-            />
-            <FieldContent>
-              <FieldLabel htmlFor="session-include-all">Include all divisions &amp; categories</FieldLabel>
-              <FieldDescription>Attach the whole library now. You can fine-tune it afterwards.</FieldDescription>
-            </FieldContent>
-          </Field>
         </FieldSet>
 
         <Field orientation="horizontal">
           <Switch id="session-activate" checked={activate} onCheckedChange={setActivate} />
           <FieldContent>
-            <FieldLabel htmlFor="session-activate">Set as active session</FieldLabel>
+            <FieldLabel htmlFor="session-activate">Make live to voters</FieldLabel>
             <FieldDescription>Voters immediately switch to this session.</FieldDescription>
           </FieldContent>
         </Field>
@@ -199,7 +275,7 @@ export function EditSessionDialog({
   onSave,
   ...control
 }: DialogControlProps & {
-  session: Pick<AdminSessionSummary, 'name' | 'subtitle'>
+  session: { name: string; subtitle: string }
   onSave: (values: EditSessionValues) => Promise<boolean>
 }) {
   return (
@@ -213,7 +289,7 @@ function EditSessionForm({
   session,
   onSave,
 }: {
-  session: Pick<AdminSessionSummary, 'name' | 'subtitle'>
+  session: { name: string; subtitle: string }
   onSave: (values: EditSessionValues) => Promise<unknown>
 }) {
   const [name, setName] = useState(session.name)

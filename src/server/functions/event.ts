@@ -7,7 +7,6 @@ import {
   divisions,
   people,
   sessionCategories,
-  sessionDivisions,
   sessionNominations,
   sessionVoters,
 } from '@/db/schema'
@@ -135,12 +134,12 @@ export const getAppBootstrap = createServerFn({ method: 'GET' }).handler(async (
   }
 })
 
-/** Divisions attached to the active session, in session order, with people counts. */
+/** Divisions belonging to the active session's nominee group, with people counts. */
 export const getOnboardingDivisions = createServerFn({ method: 'GET' }).handler(async () => {
   if (!isDatabaseConfigured()) return []
 
   const session = await getActiveSession()
-  if (!session) return []
+  if (!session || !session.nomineeGroupId) return []
 
   const db = getDb()
   const divisionRows = await db
@@ -148,12 +147,11 @@ export const getOnboardingDivisions = createServerFn({ method: 'GET' }).handler(
       id: divisions.id,
       name: divisions.name,
       description: divisions.description,
-      sortOrder: sessionDivisions.sortOrder,
+      sortOrder: divisions.sortOrder,
     })
-    .from(sessionDivisions)
-    .innerJoin(divisions, eq(sessionDivisions.divisionId, divisions.id))
-    .where(eq(sessionDivisions.sessionId, session.id))
-    .orderBy(asc(sessionDivisions.sortOrder), asc(divisions.name))
+    .from(divisions)
+    .where(eq(divisions.groupId, session.nomineeGroupId))
+    .orderBy(asc(divisions.sortOrder), asc(divisions.name))
 
   const divisionIds = divisionRows.map((division) => division.id)
   const peopleRows =
@@ -187,15 +185,15 @@ export const selectMyDivision = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     const authCtx = await requireAuth({ includeAdmin: false })
     const session = await requireActiveSession()
+    if (!session.nomineeGroupId) {
+      throw new Error('This awards session does not have a nominee group assigned yet.')
+    }
     const db = getDb()
 
     const [division] = await db
       .select({ id: divisions.id, name: divisions.name })
-      .from(sessionDivisions)
-      .innerJoin(divisions, eq(sessionDivisions.divisionId, divisions.id))
-      .where(
-        and(eq(sessionDivisions.sessionId, session.id), eq(sessionDivisions.divisionId, data.divisionId)),
-      )
+      .from(divisions)
+      .where(and(eq(divisions.id, data.divisionId), eq(divisions.groupId, session.nomineeGroupId)))
       .limit(1)
 
     if (!division) {
@@ -268,17 +266,18 @@ export const getNominationFormData = createServerFn({ method: 'GET' }).handler(a
       .innerJoin(categories, eq(sessionCategories.categoryId, categories.id))
       .where(and(eq(sessionCategories.sessionId, session.id), eq(sessionCategories.isEnabled, true)))
       .orderBy(asc(sessionCategories.sortOrder), asc(categories.title)),
-    db
-      .select({
-        id: divisions.id,
-        name: divisions.name,
-        description: divisions.description,
-        sortOrder: sessionDivisions.sortOrder,
-      })
-      .from(sessionDivisions)
-      .innerJoin(divisions, eq(sessionDivisions.divisionId, divisions.id))
-      .where(eq(sessionDivisions.sessionId, session.id))
-      .orderBy(asc(sessionDivisions.sortOrder), asc(divisions.name)),
+    session.nomineeGroupId
+      ? db
+          .select({
+            id: divisions.id,
+            name: divisions.name,
+            description: divisions.description,
+            sortOrder: divisions.sortOrder,
+          })
+          .from(divisions)
+          .where(eq(divisions.groupId, session.nomineeGroupId))
+          .orderBy(asc(divisions.sortOrder), asc(divisions.name))
+      : Promise.resolve([]),
   ])
 
   const divisionIds = divisionRows.map((division) => division.id)
@@ -356,6 +355,9 @@ export const submitNominations = createServerFn({ method: 'POST' })
     if (!session.votingOpen) {
       throw new Error('Voting is currently closed.')
     }
+    if (!session.nomineeGroupId) {
+      throw new Error('This awards session does not have a nominee group assigned yet.')
+    }
 
     const enabledCategories = await db
       .select({ id: sessionCategories.categoryId })
@@ -384,17 +386,19 @@ export const submitNominations = createServerFn({ method: 'POST' })
     }
 
     const uniquePersonIds = Array.from(new Set(data.selections.map((selection) => selection.personId)))
-    // Nominees must belong to a division that takes part in this session.
+    // Nominees must belong to a division in this session's nominee group.
     const validPeople =
       uniquePersonIds.length > 0
         ? await db
             .select({ id: people.id, divisionId: people.divisionId })
             .from(people)
-            .innerJoin(
-              sessionDivisions,
-              and(eq(sessionDivisions.divisionId, people.divisionId), eq(sessionDivisions.sessionId, session.id)),
+            .innerJoin(divisions, eq(divisions.id, people.divisionId))
+            .where(
+              and(
+                inArray(people.id, uniquePersonIds),
+                eq(divisions.groupId, session.nomineeGroupId),
+              ),
             )
-            .where(inArray(people.id, uniquePersonIds))
         : []
 
     const personDivisionMap = new Map(validPeople.map((person) => [person.id, person.divisionId]))

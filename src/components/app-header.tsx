@@ -30,6 +30,11 @@ export function AppHeader({
     select: (state) =>
       state.isLoading && state.location.href !== state.resolvedLocation?.href ? state.location.pathname : null,
   })
+  const currentPath = useRouterState({
+    select: (state) => state.resolvedLocation?.pathname ?? state.location.pathname,
+  })
+  // Spin only when entering Admin, not while moving between nested `/admin/*` pages.
+  const isEnteringAdmin = pendingPath?.startsWith('/admin') === true && !currentPath.startsWith('/admin')
 
   return (
     // `data-app-header` lets the full-screen presentation hide the header.
@@ -93,7 +98,7 @@ export function AppHeader({
           {isSignedIn && isAdmin && (
             <Button asChild variant="ghost" size="sm">
               <Link to="/admin" activeProps={ACTIVE_LINK_PROPS}>
-                {pendingPath === '/admin' ? (
+                {isEnteringAdmin ? (
                   <Spinner data-icon="inline-start" />
                 ) : (
                   <ShieldCheckIcon data-icon="inline-start" />

@@ -1,13 +1,14 @@
 import { and, count, eq } from 'drizzle-orm'
 import { getDb, isDatabaseConfigured } from './index'
 import {
+  DEFAULT_NOMINEE_GROUP_NAME,
   DEFAULT_SESSION_NAME,
   DEFAULT_SESSION_SUBTITLE,
   categories,
   divisions,
+  nomineeGroups,
   people,
   sessionCategories,
-  sessionDivisions,
   sessions,
 } from './schema'
 
@@ -114,26 +115,43 @@ export async function seedDatabase() {
 
   const db = getDb()
 
-  // 1. Reusable library: divisions and their people (idempotent by name)
-  const seededDivisions: Array<{ id: string; sortOrder: number }> = []
+  // 1. Default nominee group + its divisions and people (idempotent by group & name)
+  await db
+    .insert(nomineeGroups)
+    .values({ name: DEFAULT_NOMINEE_GROUP_NAME })
+    .onConflictDoNothing({ target: nomineeGroups.name })
+
+  const [groupRow] = await db
+    .select({ id: nomineeGroups.id })
+    .from(nomineeGroups)
+    .where(eq(nomineeGroups.name, DEFAULT_NOMINEE_GROUP_NAME))
+    .limit(1)
+
+  if (!groupRow) {
+    throw new Error('Failed to create or locate the default nominee group.')
+  }
+  const groupId = groupRow.id
+
   for (const divisionSeed of SEED_DIVISIONS) {
     await db
       .insert(divisions)
       .values({
+        groupId,
         name: divisionSeed.name,
         description: divisionSeed.description,
         sortOrder: divisionSeed.sortOrder,
       })
-      .onConflictDoNothing({ target: divisions.name })
+      .onConflictDoNothing({ target: [divisions.groupId, divisions.name] })
 
     const [divisionRow] = await db
       .select()
       .from(divisions)
-      .where(eq(divisions.name, divisionSeed.name))
+      .where(
+        and(eq(divisions.groupId, groupId), eq(divisions.name, divisionSeed.name)),
+      )
       .limit(1)
 
     if (!divisionRow) continue
-    seededDivisions.push({ id: divisionRow.id, sortOrder: divisionRow.sortOrder })
 
     for (const member of divisionSeed.members) {
       await db
@@ -180,30 +198,28 @@ export async function seedDatabase() {
       .values({
         name: DEFAULT_SESSION_NAME,
         subtitle: DEFAULT_SESSION_SUBTITLE,
+        nomineeGroupId: groupId,
         isActive: true,
       })
       .returning({ id: sessions.id })
     sessionId = created?.id ?? null
   } else {
     const [active] = await db
-      .select({ id: sessions.id })
+      .select({ id: sessions.id, nomineeGroupId: sessions.nomineeGroupId })
       .from(sessions)
       .where(eq(sessions.isActive, true))
       .limit(1)
     sessionId = active?.id ?? null
+    if (active && active.nomineeGroupId === null) {
+      await db
+        .update(sessions)
+        .set({ nomineeGroupId: groupId, updatedAt: new Date() })
+        .where(eq(sessions.id, active.id))
+    }
   }
 
-  // 4. Link the seeded library into the default (or currently active) session
+  // 4. Link the seeded categories into the default (or currently active) session
   if (sessionId) {
-    for (const division of seededDivisions) {
-      await db
-        .insert(sessionDivisions)
-        .values({ sessionId, divisionId: division.id, sortOrder: division.sortOrder })
-        .onConflictDoNothing({
-          target: [sessionDivisions.sessionId, sessionDivisions.divisionId],
-        })
-    }
-
     for (const categorySeed of SEED_CATEGORIES) {
       const categoryId = categoryIdByTitle.get(categorySeed.title.trim().toLowerCase())
       if (!categoryId) continue

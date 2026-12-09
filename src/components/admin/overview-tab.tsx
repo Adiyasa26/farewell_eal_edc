@@ -41,7 +41,7 @@ import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { LocalDateTime } from '@/components/local-date-time'
-import type { AdminDashboardData, AdminSession } from '@/lib/app-types'
+import type { AdminSession, AdminSessionData } from '@/lib/app-types'
 import { formatDateTime } from '@/lib/format'
 import { normalizeResultsAccessMode } from '@/lib/session-access'
 import { cn } from '@/lib/utils'
@@ -49,7 +49,8 @@ import { updateSession } from '@/server/functions/admin'
 import { buildSessionPayload } from './session-utils'
 import { useAdminAction } from './use-admin-action'
 
-export function OverviewTab({ data, session }: { data: AdminDashboardData; session: AdminSession }) {
+export function OverviewTab({ data }: { data: AdminSessionData }) {
+  const { session } = data
   return (
     <div className="grid min-w-0 gap-6 lg:grid-cols-2">
       <div className="flex min-w-0 flex-col gap-6">
@@ -471,7 +472,7 @@ function ScheduleForm({
   )
 }
 
-function ParticipationCard({ data }: { data: AdminDashboardData }) {
+function ParticipationCard({ data }: { data: AdminSessionData }) {
   const rows = data.voterDivisionBreakdown
   const overall = data.totalVoters > 0 ? Math.round((data.totalSubmissions / data.totalVoters) * 100) : 0
 
@@ -485,7 +486,7 @@ function ParticipationCard({ data }: { data: AdminDashboardData }) {
       </CardHeader>
       <CardContent>
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Include divisions in this session to track participation.</p>
+          <p className="text-sm text-muted-foreground">Assign a Nominee Group with divisions to track participation.</p>
         ) : (
           <ul className="flex flex-col gap-4">
             {rows.map((row) => {

@@ -1,17 +1,17 @@
-import { Link } from '@tanstack/react-router'
-import { CrownIcon, HourglassIcon, LockIcon, LockOpenIcon, MonitorPlayIcon, TvIcon } from 'lucide-react'
+import { CrownIcon, HourglassIcon, LockIcon, LockOpenIcon, TvIcon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { BreakdownTable } from '@/components/results/breakdown-table'
 import { ResolutionBadge } from '@/components/results/resolution-badge'
-import type { AdminDashboardData, AdminSession } from '@/lib/app-types'
+import type { AdminSessionData } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
+import { PresentButton } from './session-actions'
 import { TiebreakPicker } from './tiebreak-picker'
 
 /** Always-live tally for admins, even while public results are locked. */
-export function ResultsTab({ data, session }: { data: AdminDashboardData; session: AdminSession }) {
+export function ResultsTab({ data }: { data: AdminSessionData }) {
+  const { session } = data
   const { results, summary } = data
   const categoryById = new Map(data.sessionCategories.map((category) => [category.categoryId, category]))
   const isBigScreen = session.resultsAccessMode === 'big_screen'
@@ -24,19 +24,12 @@ export function ResultsTab({ data, session }: { data: AdminDashboardData; sessio
           <h2 className="text-lg font-semibold tracking-tight">Live standings</h2>
           <p className="text-sm text-muted-foreground">{session.name}</p>
         </div>
-        {hasResults ? (
-          <Button asChild className="w-full sm:w-auto">
-            <Link to="/results" search={{ session: session.id, present: true }}>
-              <MonitorPlayIcon data-icon="inline-start" />
-              Present on Big Screen
-            </Link>
-          </Button>
-        ) : (
-          <Button disabled className="w-full sm:w-auto">
-            <MonitorPlayIcon data-icon="inline-start" />
-            Present on Big Screen
-          </Button>
-        )}
+        <PresentButton
+          session={{ id: session.id, hasResults }}
+          variant="default"
+          size="default"
+          className="w-full sm:w-auto"
+        />
       </div>
 
       {summary.pendingTiebreaksCount > 0 && (

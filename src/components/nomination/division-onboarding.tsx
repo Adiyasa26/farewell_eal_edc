@@ -86,7 +86,7 @@ export function DivisionOnboarding({
           {isAdmin && (
             <EmptyContent>
               <Button asChild>
-                <Link to="/admin">Add divisions in Admin</Link>
+                <Link to="/admin/nominees">Add divisions in Admin</Link>
               </Button>
             </EmptyContent>
           )}

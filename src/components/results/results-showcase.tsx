@@ -81,7 +81,7 @@ export function ResultsShowcase({
           {isAdmin && (
             <EmptyContent>
               <Button asChild>
-                <Link to="/admin" search={{ session: sessionId }}>
+                <Link to="/admin/sessions/$sessionId/categories" params={{ sessionId }}>
                   Set up categories
                 </Link>
               </Button>

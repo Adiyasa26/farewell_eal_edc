@@ -62,7 +62,7 @@ export function ResultsNoResults({
           </Button>
           {isAdmin && (
             <Button asChild>
-              <Link to="/admin" search={{ session: sessionId }}>
+              <Link to="/admin/sessions/$sessionId" params={{ sessionId }}>
                 <ShieldCheckIcon data-icon="inline-start" />
                 Open Admin
               </Link>

@@ -14,6 +14,16 @@ import { Route as AdminRouteImport } from './routes/admin'
 import { Route as ResultsRouteImport } from './routes/results'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SsoCallbackRouteImport } from './routes/sso-callback'
+import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminCategoriesRouteImport } from './routes/admin/categories'
+import { Route as AdminNomineesRouteImport } from './routes/admin/nominees'
+import { Route as AdminNomineesIndexRouteImport } from './routes/admin/nominees/index'
+import { Route as AdminNomineesGroupIdRouteImport } from './routes/admin/nominees/$groupId'
+import { Route as AdminSessionsSessionIdRouteImport } from './routes/admin/sessions/$sessionId'
+import { Route as AdminSessionsSessionIdIndexRouteImport } from './routes/admin/sessions/$sessionId/index'
+import { Route as AdminSessionsSessionIdCategoriesRouteImport } from './routes/admin/sessions/$sessionId/categories'
+import { Route as AdminSessionsSessionIdNomineesRouteImport } from './routes/admin/sessions/$sessionId/nominees'
+import { Route as AdminSessionsSessionIdResultsRouteImport } from './routes/admin/sessions/$sessionId/results'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -40,40 +50,164 @@ const SsoCallbackRoute = SsoCallbackRouteImport.update({
   path: '/sso-callback',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminIndexRoute = AdminIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminCategoriesRoute = AdminCategoriesRouteImport.update({
+  id: '/categories',
+  path: '/categories',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminNomineesRoute = AdminNomineesRouteImport.update({
+  id: '/nominees',
+  path: '/nominees',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminNomineesIndexRoute = AdminNomineesIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => AdminNomineesRoute,
+} as any)
+const AdminNomineesGroupIdRoute = AdminNomineesGroupIdRouteImport.update({
+  id: '/$groupId',
+  path: '/$groupId',
+  getParentRoute: () => AdminNomineesRoute,
+} as any)
+const AdminSessionsSessionIdRoute = AdminSessionsSessionIdRouteImport.update({
+  id: '/sessions/$sessionId',
+  path: '/sessions/$sessionId',
+  getParentRoute: () => AdminRoute,
+} as any)
+const AdminSessionsSessionIdIndexRoute =
+  AdminSessionsSessionIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AdminSessionsSessionIdRoute,
+  } as any)
+const AdminSessionsSessionIdCategoriesRoute =
+  AdminSessionsSessionIdCategoriesRouteImport.update({
+    id: '/categories',
+    path: '/categories',
+    getParentRoute: () => AdminSessionsSessionIdRoute,
+  } as any)
+const AdminSessionsSessionIdNomineesRoute =
+  AdminSessionsSessionIdNomineesRouteImport.update({
+    id: '/nominees',
+    path: '/nominees',
+    getParentRoute: () => AdminSessionsSessionIdRoute,
+  } as any)
+const AdminSessionsSessionIdResultsRoute =
+  AdminSessionsSessionIdResultsRouteImport.update({
+    id: '/results',
+    path: '/results',
+    getParentRoute: () => AdminSessionsSessionIdRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
+  '/admin': typeof AdminRouteWithChildren
   '/results': typeof ResultsRoute
   '/sign-in': typeof SignInRoute
   '/sso-callback': typeof SsoCallbackRoute
+  '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/nominees': typeof AdminNomineesRouteWithChildren
+  '/admin/': typeof AdminIndexRoute
+  '/admin/nominees/$groupId': typeof AdminNomineesGroupIdRoute
+  '/admin/sessions/$sessionId': typeof AdminSessionsSessionIdRouteWithChildren
+  '/admin/nominees/': typeof AdminNomineesIndexRoute
+  '/admin/sessions/$sessionId/categories': typeof AdminSessionsSessionIdCategoriesRoute
+  '/admin/sessions/$sessionId/nominees': typeof AdminSessionsSessionIdNomineesRoute
+  '/admin/sessions/$sessionId/results': typeof AdminSessionsSessionIdResultsRoute
+  '/admin/sessions/$sessionId/': typeof AdminSessionsSessionIdIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
   '/results': typeof ResultsRoute
   '/sign-in': typeof SignInRoute
   '/sso-callback': typeof SsoCallbackRoute
+  '/admin/categories': typeof AdminCategoriesRoute
+  '/admin': typeof AdminIndexRoute
+  '/admin/nominees/$groupId': typeof AdminNomineesGroupIdRoute
+  '/admin/nominees': typeof AdminNomineesIndexRoute
+  '/admin/sessions/$sessionId/categories': typeof AdminSessionsSessionIdCategoriesRoute
+  '/admin/sessions/$sessionId/nominees': typeof AdminSessionsSessionIdNomineesRoute
+  '/admin/sessions/$sessionId/results': typeof AdminSessionsSessionIdResultsRoute
+  '/admin/sessions/$sessionId': typeof AdminSessionsSessionIdIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/admin': typeof AdminRoute
+  '/admin': typeof AdminRouteWithChildren
   '/results': typeof ResultsRoute
   '/sign-in': typeof SignInRoute
   '/sso-callback': typeof SsoCallbackRoute
+  '/admin/categories': typeof AdminCategoriesRoute
+  '/admin/nominees': typeof AdminNomineesRouteWithChildren
+  '/admin/': typeof AdminIndexRoute
+  '/admin/nominees/$groupId': typeof AdminNomineesGroupIdRoute
+  '/admin/sessions/$sessionId': typeof AdminSessionsSessionIdRouteWithChildren
+  '/admin/nominees/': typeof AdminNomineesIndexRoute
+  '/admin/sessions/$sessionId/categories': typeof AdminSessionsSessionIdCategoriesRoute
+  '/admin/sessions/$sessionId/nominees': typeof AdminSessionsSessionIdNomineesRoute
+  '/admin/sessions/$sessionId/results': typeof AdminSessionsSessionIdResultsRoute
+  '/admin/sessions/$sessionId/': typeof AdminSessionsSessionIdIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/admin' | '/results' | '/sign-in' | '/sso-callback'
+  fullPaths:
+    | '/'
+    | '/admin'
+    | '/results'
+    | '/sign-in'
+    | '/sso-callback'
+    | '/admin/categories'
+    | '/admin/nominees'
+    | '/admin/'
+    | '/admin/nominees/$groupId'
+    | '/admin/sessions/$sessionId'
+    | '/admin/nominees/'
+    | '/admin/sessions/$sessionId/categories'
+    | '/admin/sessions/$sessionId/nominees'
+    | '/admin/sessions/$sessionId/results'
+    | '/admin/sessions/$sessionId/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/admin' | '/results' | '/sign-in' | '/sso-callback'
-  id: '__root__' | '/' | '/admin' | '/results' | '/sign-in' | '/sso-callback'
+  to:
+    | '/'
+    | '/results'
+    | '/sign-in'
+    | '/sso-callback'
+    | '/admin/categories'
+    | '/admin'
+    | '/admin/nominees/$groupId'
+    | '/admin/nominees'
+    | '/admin/sessions/$sessionId/categories'
+    | '/admin/sessions/$sessionId/nominees'
+    | '/admin/sessions/$sessionId/results'
+    | '/admin/sessions/$sessionId'
+  id:
+    | '__root__'
+    | '/'
+    | '/admin'
+    | '/results'
+    | '/sign-in'
+    | '/sso-callback'
+    | '/admin/categories'
+    | '/admin/nominees'
+    | '/admin/'
+    | '/admin/nominees/$groupId'
+    | '/admin/sessions/$sessionId'
+    | '/admin/nominees/'
+    | '/admin/sessions/$sessionId/categories'
+    | '/admin/sessions/$sessionId/nominees'
+    | '/admin/sessions/$sessionId/results'
+    | '/admin/sessions/$sessionId/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  AdminRoute: typeof AdminRoute
+  AdminRoute: typeof AdminRouteWithChildren
   ResultsRoute: typeof ResultsRoute
   SignInRoute: typeof SignInRoute
   SsoCallbackRoute: typeof SsoCallbackRoute
@@ -116,12 +250,133 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SsoCallbackRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin/': {
+      id: '/admin/'
+      path: '/'
+      fullPath: '/admin/'
+      preLoaderRoute: typeof AdminIndexRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/categories': {
+      id: '/admin/categories'
+      path: '/categories'
+      fullPath: '/admin/categories'
+      preLoaderRoute: typeof AdminCategoriesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/nominees': {
+      id: '/admin/nominees'
+      path: '/nominees'
+      fullPath: '/admin/nominees'
+      preLoaderRoute: typeof AdminNomineesRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/nominees/': {
+      id: '/admin/nominees/'
+      path: '/'
+      fullPath: '/admin/nominees/'
+      preLoaderRoute: typeof AdminNomineesIndexRouteImport
+      parentRoute: typeof AdminNomineesRoute
+    }
+    '/admin/nominees/$groupId': {
+      id: '/admin/nominees/$groupId'
+      path: '/$groupId'
+      fullPath: '/admin/nominees/$groupId'
+      preLoaderRoute: typeof AdminNomineesGroupIdRouteImport
+      parentRoute: typeof AdminNomineesRoute
+    }
+    '/admin/sessions/$sessionId': {
+      id: '/admin/sessions/$sessionId'
+      path: '/sessions/$sessionId'
+      fullPath: '/admin/sessions/$sessionId'
+      preLoaderRoute: typeof AdminSessionsSessionIdRouteImport
+      parentRoute: typeof AdminRoute
+    }
+    '/admin/sessions/$sessionId/': {
+      id: '/admin/sessions/$sessionId/'
+      path: '/'
+      fullPath: '/admin/sessions/$sessionId/'
+      preLoaderRoute: typeof AdminSessionsSessionIdIndexRouteImport
+      parentRoute: typeof AdminSessionsSessionIdRoute
+    }
+    '/admin/sessions/$sessionId/categories': {
+      id: '/admin/sessions/$sessionId/categories'
+      path: '/categories'
+      fullPath: '/admin/sessions/$sessionId/categories'
+      preLoaderRoute: typeof AdminSessionsSessionIdCategoriesRouteImport
+      parentRoute: typeof AdminSessionsSessionIdRoute
+    }
+    '/admin/sessions/$sessionId/nominees': {
+      id: '/admin/sessions/$sessionId/nominees'
+      path: '/nominees'
+      fullPath: '/admin/sessions/$sessionId/nominees'
+      preLoaderRoute: typeof AdminSessionsSessionIdNomineesRouteImport
+      parentRoute: typeof AdminSessionsSessionIdRoute
+    }
+    '/admin/sessions/$sessionId/results': {
+      id: '/admin/sessions/$sessionId/results'
+      path: '/results'
+      fullPath: '/admin/sessions/$sessionId/results'
+      preLoaderRoute: typeof AdminSessionsSessionIdResultsRouteImport
+      parentRoute: typeof AdminSessionsSessionIdRoute
+    }
   }
 }
 
+interface AdminNomineesRouteChildren {
+  AdminNomineesGroupIdRoute: typeof AdminNomineesGroupIdRoute
+  AdminNomineesIndexRoute: typeof AdminNomineesIndexRoute
+}
+
+const AdminNomineesRouteChildren: AdminNomineesRouteChildren = {
+  AdminNomineesGroupIdRoute: AdminNomineesGroupIdRoute,
+  AdminNomineesIndexRoute: AdminNomineesIndexRoute,
+}
+
+const AdminNomineesRouteWithChildren = AdminNomineesRoute._addFileChildren(
+  AdminNomineesRouteChildren,
+)
+
+interface AdminSessionsSessionIdRouteChildren {
+  AdminSessionsSessionIdCategoriesRoute: typeof AdminSessionsSessionIdCategoriesRoute
+  AdminSessionsSessionIdNomineesRoute: typeof AdminSessionsSessionIdNomineesRoute
+  AdminSessionsSessionIdResultsRoute: typeof AdminSessionsSessionIdResultsRoute
+  AdminSessionsSessionIdIndexRoute: typeof AdminSessionsSessionIdIndexRoute
+}
+
+const AdminSessionsSessionIdRouteChildren: AdminSessionsSessionIdRouteChildren =
+  {
+    AdminSessionsSessionIdCategoriesRoute:
+      AdminSessionsSessionIdCategoriesRoute,
+    AdminSessionsSessionIdNomineesRoute: AdminSessionsSessionIdNomineesRoute,
+    AdminSessionsSessionIdResultsRoute: AdminSessionsSessionIdResultsRoute,
+    AdminSessionsSessionIdIndexRoute: AdminSessionsSessionIdIndexRoute,
+  }
+
+const AdminSessionsSessionIdRouteWithChildren =
+  AdminSessionsSessionIdRoute._addFileChildren(
+    AdminSessionsSessionIdRouteChildren,
+  )
+
+interface AdminRouteChildren {
+  AdminCategoriesRoute: typeof AdminCategoriesRoute
+  AdminNomineesRoute: typeof AdminNomineesRouteWithChildren
+  AdminIndexRoute: typeof AdminIndexRoute
+  AdminSessionsSessionIdRoute: typeof AdminSessionsSessionIdRouteWithChildren
+}
+
+const AdminRouteChildren: AdminRouteChildren = {
+  AdminCategoriesRoute: AdminCategoriesRoute,
+  AdminNomineesRoute: AdminNomineesRouteWithChildren,
+  AdminIndexRoute: AdminIndexRoute,
+  AdminSessionsSessionIdRoute: AdminSessionsSessionIdRouteWithChildren,
+}
+
+const AdminRouteWithChildren = AdminRoute._addFileChildren(AdminRouteChildren)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  AdminRoute: AdminRoute,
+  AdminRoute: AdminRouteWithChildren,
   ResultsRoute: ResultsRoute,
   SignInRoute: SignInRoute,
   SsoCallbackRoute: SsoCallbackRoute,
