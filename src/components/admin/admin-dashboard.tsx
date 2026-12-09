@@ -1,9 +1,11 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import {
   AwardIcon,
   BarChart3Icon,
   Building2Icon,
+  CalendarRangeIcon,
   LayoutDashboardIcon,
+  PlusIcon,
   ShieldCheckIcon,
   ShieldXIcon,
   UsersIcon,
@@ -19,23 +21,77 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from '@/components/ui/empty'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AdminDashboardData } from '@/lib/app-types'
+import { createSession } from '@/server/functions/admin'
 import { CategoriesTab } from './categories-tab'
 import { DivisionsPeopleTab } from './divisions-people-tab'
 import { OverviewTab } from './overview-tab'
 import { ResultsTab } from './results-tab'
+import { SessionBar } from './session-bar'
+import { CreateSessionDialog } from './session-dialogs'
+import { SessionsTab } from './sessions-tab'
+import { useAdminAction } from './use-admin-action'
 
 export function AdminDashboard({ data }: { data: AdminDashboardData }) {
-  const activeCategories = data.categories.filter((category) => category.isActive).length
+  const session = data.selectedSession
+
+  return (
+    <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 px-4 py-8 sm:gap-8 sm:px-6 sm:py-10">
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Admin</h1>
+          <p className="text-muted-foreground">
+            {data.sessions.length === 1 ? '1 session' : `${data.sessions.length} sessions`} · reusable library of{' '}
+            {data.divisions.length} divisions, {data.people.length} people and {data.libraryCategories.length} categories
+          </p>
+        </div>
+        {data.adminOrg.name && (
+          <Badge variant="secondary" className="max-w-full gap-1.5 px-2.5 py-1 text-sm">
+            <ShieldCheckIcon />
+            <span className="truncate">{data.adminOrg.name}</span>
+          </Badge>
+        )}
+      </header>
+
+      {session ? <SessionWorkspace data={data} session={session} /> : <NoSessions data={data} />}
+    </div>
+  )
+}
+
+function SessionWorkspace({
+  data,
+  session,
+}: {
+  data: AdminDashboardData
+  session: NonNullable<AdminDashboardData['selectedSession']>
+}) {
   const kpis = [
-    { label: 'Divisions', value: data.divisions.length, detail: 'Teams on the ballot', icon: Building2Icon },
-    { label: 'People', value: data.people.length, detail: 'Nominees available', icon: UsersIcon },
     {
       label: 'Categories',
-      value: data.categories.length,
-      detail: `${activeCategories} active`,
+      value: session.enabledCategoriesCount,
+      detail: `on the ballot · ${session.categoriesCount} attached`,
       icon: AwardIcon,
+    },
+    {
+      label: 'Divisions',
+      value: session.divisionsCount,
+      detail: `of ${data.divisions.length} in the directory`,
+      icon: Building2Icon,
+    },
+    {
+      label: 'Nominees',
+      value: data.people.filter((person) => data.sessionDivisionIds.includes(person.divisionId)).length,
+      detail: 'people in included divisions',
+      icon: UsersIcon,
     },
     {
       label: 'Submitted Ballots',
@@ -46,38 +102,31 @@ export function AdminDashboard({ data }: { data: AdminDashboardData }) {
   ]
 
   return (
-    <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-8 sm:px-6 sm:py-10">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Admin</h1>
-          <p className="text-muted-foreground">{data.settings.eventName}</p>
-        </div>
-        {data.adminOrg.name && (
-          <Badge variant="secondary" className="gap-1.5 px-2.5 py-1 text-sm">
-            <ShieldCheckIcon />
-            {data.adminOrg.name}
-          </Badge>
-        )}
-      </header>
+    <>
+      <SessionBar sessions={data.sessions} selectedSession={session} />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
         {kpis.map((kpi) => (
           <Card key={kpi.label} className="gap-2 py-5">
-            <CardHeader className="px-5">
+            <CardHeader className="px-4 sm:px-5">
               <CardDescription className="flex items-center justify-between gap-2">
-                {kpi.label}
-                <kpi.icon className="size-4" />
+                <span className="truncate">{kpi.label}</span>
+                <kpi.icon className="size-4 shrink-0" />
               </CardDescription>
               <CardTitle className="text-3xl font-semibold tabular-nums">{kpi.value}</CardTitle>
             </CardHeader>
-            <CardContent className="px-5 text-xs text-muted-foreground">{kpi.detail}</CardContent>
+            <CardContent className="px-4 text-xs text-muted-foreground sm:px-5">{kpi.detail}</CardContent>
           </Card>
         ))}
       </div>
 
-      <Tabs defaultValue="overview" className="gap-6">
-        <div className="overflow-x-auto">
+      <Tabs defaultValue="overview" className="min-w-0 gap-6">
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
           <TabsList>
+            <TabsTrigger value="sessions">
+              <CalendarRangeIcon />
+              Sessions
+            </TabsTrigger>
             <TabsTrigger value="overview">
               <LayoutDashboardIcon />
               Overview &amp; Reveal
@@ -101,20 +150,73 @@ export function AdminDashboard({ data }: { data: AdminDashboardData }) {
             </TabsTrigger>
           </TabsList>
         </div>
+        <TabsContent value="sessions">
+          <SessionsTab sessions={data.sessions} selectedSessionId={session.id} />
+        </TabsContent>
         <TabsContent value="overview">
-          <OverviewTab data={data} />
+          <OverviewTab key={session.id} data={data} session={session} />
         </TabsContent>
         <TabsContent value="categories">
-          <CategoriesTab categories={data.categories} />
+          <CategoriesTab
+            key={session.id}
+            session={session}
+            sessionCategories={data.sessionCategories}
+            libraryCategories={data.libraryCategories}
+          />
         </TabsContent>
         <TabsContent value="people">
-          <DivisionsPeopleTab divisions={data.divisions} people={data.people} />
+          <DivisionsPeopleTab session={session} divisions={data.divisions} people={data.people} />
         </TabsContent>
         <TabsContent value="results">
-          <ResultsTab data={data} />
+          <ResultsTab key={session.id} data={data} session={session} />
         </TabsContent>
       </Tabs>
-    </div>
+    </>
+  )
+}
+
+function NoSessions({ data }: { data: AdminDashboardData }) {
+  const navigate = useNavigate()
+  const { run } = useAdminAction()
+
+  return (
+    <Empty className="border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <CalendarRangeIcon />
+        </EmptyMedia>
+        <EmptyTitle>No sessions yet</EmptyTitle>
+        <EmptyDescription>
+          Create a session to start collecting nominations. It can reuse every division, person and category in the
+          library.
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <CreateSessionDialog
+          sessions={data.sessions}
+          trigger={
+            <Button>
+              <PlusIcon data-icon="inline-start" />
+              Create session
+            </Button>
+          }
+          onCreate={async (values) => {
+            let createdId: string | null = null
+            const ok = await run(
+              'create-session',
+              async () => {
+                const created = await createSession({ data: values })
+                createdId = created.id
+                return created
+              },
+              `Created “${values.name}”.`,
+            )
+            if (ok && createdId) void navigate({ to: '/admin', search: { session: createdId } })
+            return ok
+          }}
+        />
+      </EmptyContent>
+    </Empty>
   )
 }
 

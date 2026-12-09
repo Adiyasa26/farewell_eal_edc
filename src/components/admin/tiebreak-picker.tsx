@@ -7,7 +7,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { LocalDateTime } from '@/components/local-date-time'
 import { ChoiceList, ChoiceOption } from '@/components/nomination/choice-option'
 import { PersonAvatar } from '@/components/person-avatar'
-import type { AdminCategory } from '@/lib/app-types'
+import type { AdminSessionCategory } from '@/lib/app-types'
 import { optionLetter } from '@/lib/format'
 import type { CategoryResult } from '@/lib/grading'
 import { clearAdminTiebreakWinner, setAdminTiebreakWinner } from '@/server/functions/admin'
@@ -18,7 +18,15 @@ import { useAdminAction } from './use-admin-action'
  * tied after the total-votes and cross-division tiers. Only `tiedFinalists`
  * are offered.
  */
-export function TiebreakPicker({ result, category }: { result: CategoryResult; category: AdminCategory | undefined }) {
+export function TiebreakPicker({
+  sessionId,
+  result,
+  category,
+}: {
+  sessionId: string
+  result: CategoryResult
+  category: AdminSessionCategory | undefined
+}) {
   const { run, isPending, isBusy } = useAdminAction()
   const finalists = result.tiedFinalists
   const currentPick =
@@ -84,7 +92,7 @@ export function TiebreakPicker({ result, category }: { result: CategoryResult; c
               'save',
               () =>
                 setAdminTiebreakWinner({
-                  data: { categoryId: result.categoryId, personId: pick, note: note.trim() || null },
+                  data: { sessionId, categoryId: result.categoryId, personId: pick, note: note.trim() || null },
                 }),
               currentPick ? 'Tie-breaker updated.' : 'Winner selected.',
             )
@@ -100,7 +108,7 @@ export function TiebreakPicker({ result, category }: { result: CategoryResult; c
             onClick={() =>
               void run(
                 'clear',
-                () => clearAdminTiebreakWinner({ data: { categoryId: result.categoryId } }),
+                () => clearAdminTiebreakWinner({ data: { sessionId, categoryId: result.categoryId } }),
                 'Tie-breaker cleared. The category is pending again.',
               )
             }

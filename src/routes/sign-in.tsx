@@ -55,9 +55,9 @@ function SignInPage() {
   const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const eventName = bootstrap.settings?.eventName ?? 'Company Farewell Awards'
+  const eventName = bootstrap.activeSession?.name ?? 'Company Farewell Awards'
   const eventSubtitle =
-    bootstrap.settings?.eventSubtitle ?? 'Celebrate the people who made this journey unforgettable.'
+    bootstrap.activeSession?.subtitle ?? 'Celebrate the people who made this journey unforgettable.'
   const isBusy = isRedirecting || fetchStatus === 'fetching'
 
   async function continueWithGoogle() {

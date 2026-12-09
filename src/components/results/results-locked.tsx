@@ -1,5 +1,5 @@
 import { Link, useRouter } from '@tanstack/react-router'
-import { CalendarClockIcon, LockIcon, RefreshCwIcon, ShieldCheckIcon, UsersIcon } from 'lucide-react'
+import { CalendarClockIcon, LockIcon, MonitorPlayIcon, RefreshCwIcon, ShieldCheckIcon, UsersIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import { pluralize } from '@/lib/format'
 import { Countdown } from './countdown'
 
 export function ResultsLocked({
+  sessionId,
   eventName,
   eventSubtitle,
   resultsRevealAt,
@@ -25,6 +26,7 @@ export function ResultsLocked({
   totalCategories,
   isAdmin,
 }: {
+  sessionId: string
   eventName: string
   eventSubtitle: string
   resultsRevealAt: string | null
@@ -100,17 +102,25 @@ export function ResultsLocked({
             <span>{pluralize(totalCategories, 'award category', 'award categories')}</span>
           </div>
         </CardContent>
-        <CardFooter className="justify-center gap-2">
+        <CardFooter className="flex-wrap justify-center gap-2">
           <Button asChild variant="outline">
             <Link to="/">Back to my ballot</Link>
           </Button>
           {isAdmin && (
-            <Button asChild>
-              <Link to="/admin">
-                <ShieldCheckIcon data-icon="inline-start" />
-                Manage reveal
-              </Link>
-            </Button>
+            <>
+              <Button asChild variant="secondary">
+                <Link to="/results" search={{ session: sessionId, present: true }}>
+                  <MonitorPlayIcon data-icon="inline-start" />
+                  Preview presentation
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link to="/admin" search={{ session: sessionId }}>
+                  <ShieldCheckIcon data-icon="inline-start" />
+                  Manage reveal
+                </Link>
+              </Button>
+            </>
           )}
         </CardFooter>
       </Card>

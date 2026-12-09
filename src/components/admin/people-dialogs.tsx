@@ -32,7 +32,7 @@ export interface DialogControlProps {
   onOpenChange?: (open: boolean) => void
 }
 
-function FormDialog({
+export function FormDialog({
   trigger,
   open: controlledOpen,
   onOpenChange,
@@ -56,7 +56,7 @@ function FormDialog({
   )
 }
 
-function DialogActions({ pending, disabled, submitLabel }: { pending: boolean; disabled: boolean; submitLabel: string }) {
+export function DialogActions({ pending, disabled, submitLabel }: { pending: boolean; disabled: boolean; submitLabel: string }) {
   return (
     <DialogFooter>
       <DialogClose asChild>

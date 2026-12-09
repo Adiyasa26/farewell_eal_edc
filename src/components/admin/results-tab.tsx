@@ -1,27 +1,36 @@
-import { CrownIcon, HourglassIcon, LockIcon, LockOpenIcon } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { CrownIcon, HourglassIcon, LockIcon, LockOpenIcon, MonitorPlayIcon, TvIcon } from 'lucide-react'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { BreakdownTable } from '@/components/results/breakdown-table'
 import { ResolutionBadge } from '@/components/results/resolution-badge'
-import type { AdminDashboardData } from '@/lib/app-types'
+import type { AdminDashboardData, AdminSession } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
 import { TiebreakPicker } from './tiebreak-picker'
 
 /** Always-live tally for admins, even while public results are locked. */
-export function ResultsTab({ data }: { data: AdminDashboardData }) {
+export function ResultsTab({ data, session }: { data: AdminDashboardData; session: AdminSession }) {
   const { results, summary } = data
-  const categoryById = new Map(data.categories.map((category) => [category.id, category]))
+  const categoryById = new Map(data.sessionCategories.map((category) => [category.categoryId, category]))
+  const isBigScreen = session.resultsAccessMode === 'big_screen'
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex min-w-0 flex-col gap-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 flex-col gap-1">
+          <h2 className="text-lg font-semibold tracking-tight">Live standings</h2>
+          <p className="text-sm text-muted-foreground">{session.name}</p>
+        </div>
+        <Button asChild className="w-full sm:w-auto">
+          <Link to="/results" search={{ session: session.id, present: true }}>
+            <MonitorPlayIcon data-icon="inline-start" />
+            Present on Big Screen
+          </Link>
+        </Button>
+      </div>
+
       {summary.pendingTiebreaksCount > 0 && (
         <Alert variant="destructive">
           <HourglassIcon />
@@ -31,56 +40,74 @@ export function ResultsTab({ data }: { data: AdminDashboardData }) {
               : `${summary.pendingTiebreaksCount} categories need an admin tie-breaker`}
           </AlertTitle>
           <AlertDescription>
-            The finalists are tied on total votes and on cross-division votes. Pick a winner below, otherwise the public
-            results show “Pending Admin Decision”.
+            The finalists are tied on total votes and on cross-division votes. Pick a winner below, otherwise the results
+            show “Pending Admin Decision”.
           </AlertDescription>
         </Alert>
       )}
 
       <Alert>
-        {data.settings.isResultsOpen ? <LockOpenIcon /> : <LockIcon />}
-        <AlertTitle>{data.settings.isResultsOpen ? 'Results are public' : 'Results are private'}</AlertTitle>
+        {isBigScreen ? <TvIcon /> : session.isResultsOpen ? <LockOpenIcon /> : <LockIcon />}
+        <AlertTitle>
+          {isBigScreen
+            ? 'Results are presented on the big screen only'
+            : session.isResultsOpen
+              ? 'Results are public'
+              : 'Results are private'}
+        </AlertTitle>
         <AlertDescription>
-          {pluralize(summary.totalVotesCount, 'vote')} across {pluralize(summary.totalCategories, 'active category', 'active categories')}
+          {pluralize(summary.totalVotesCount, 'vote')} across{' '}
+          {pluralize(summary.totalCategories, 'active category', 'active categories')}
           {' · '}
           {summary.resolvedCategoriesCount} resolved · {summary.pendingTiebreaksCount} pending ·{' '}
           {summary.noVotesCategoriesCount} without votes
         </AlertDescription>
       </Alert>
 
-      {results.length === 0 && (
-        <p className="text-sm text-muted-foreground">No active categories to tally.</p>
-      )}
+      {results.length === 0 && <p className="text-sm text-muted-foreground">No categories on this session’s ballot.</p>}
 
       {results.map((result) => {
         const needsDecision = result.tiedFinalists.length > 1
+        const category = categoryById.get(result.categoryId)
         return (
-          <Card key={result.categoryId} className={result.resolution === 'pending_admin_tiebreak' ? 'border-destructive/50' : undefined}>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2">
-                {result.categoryEmoji && <span aria-hidden>{result.categoryEmoji}</span>}
-                {result.categoryTitle}
-              </CardTitle>
-              <CardDescription className="flex flex-wrap items-center gap-2">
-                {pluralize(result.totalVotes, 'vote')}
-                {result.winner && (
-                  <Badge variant="secondary">
-                    <CrownIcon />
-                    {result.winner.personName} · {result.winner.divisionName}
-                  </Badge>
-                )}
-              </CardDescription>
-              <CardAction>
+          <Card
+            key={result.categoryId}
+            className={result.resolution === 'pending_admin_tiebreak' ? 'border-destructive/50' : undefined}
+          >
+            <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <div className="flex min-w-0 flex-col gap-2">
+                <CardTitle className="flex min-w-0 items-start gap-2 leading-snug">
+                  {result.categoryEmoji && (
+                    <span aria-hidden className="shrink-0">
+                      {result.categoryEmoji}
+                    </span>
+                  )}
+                  <span className="min-w-0 break-words">{result.categoryTitle}</span>
+                </CardTitle>
+                <CardDescription className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="shrink-0">{pluralize(result.totalVotes, 'vote')}</span>
+                  {result.winner && (
+                    <Badge variant="secondary" className="max-w-full min-w-0">
+                      <CrownIcon />
+                      <span className="truncate">
+                        {result.winner.personName} · {result.winner.divisionName}
+                      </span>
+                    </Badge>
+                  )}
+                </CardDescription>
+              </div>
+              <div className="shrink-0">
                 <ResolutionBadge resolution={result.resolution} />
-              </CardAction>
+              </div>
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               <BreakdownTable candidates={result.candidates} />
               {needsDecision && (
                 <TiebreakPicker
-                  key={`${categoryById.get(result.categoryId)?.adminTiebreakWinnerPersonId ?? 'none'}:${categoryById.get(result.categoryId)?.adminTiebreakDecidedAt ?? ''}`}
+                  key={`${category?.adminTiebreakWinnerPersonId ?? 'none'}:${category?.adminTiebreakDecidedAt ?? ''}`}
+                  sessionId={session.id}
                   result={result}
-                  category={categoryById.get(result.categoryId)}
+                  category={category}
                 />
               )}
             </CardContent>

@@ -11,7 +11,7 @@ export interface TypeformKeyHandlers {
   onNext?: () => void
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
+export function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
   const tag = target.tagName
@@ -19,7 +19,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /** Radix overlays (dialogs, menus, popovers) own the keyboard while open. */
-function isOverlayOpen(): boolean {
+export function isOverlayOpen(): boolean {
   return Boolean(
     document.querySelector(
       '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"], [role="listbox"]',

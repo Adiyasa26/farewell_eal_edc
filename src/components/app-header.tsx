@@ -17,20 +17,28 @@ export function AppHeader({
   bootstrap: AppBootstrap | null
   clerkEnabled?: boolean
 }) {
-  const eventName = bootstrap?.settings?.eventName ?? 'Company Farewell Awards'
+  const eventName = bootstrap?.activeSession?.name ?? 'Company Farewell Awards'
   const isSignedIn = Boolean(bootstrap?.user)
   const isAdmin = bootstrap?.isAdmin === true
-  const isResultsOpen = bootstrap?.settings?.isResultsOpen === true
+  const isResultsOpen = bootstrap?.activeSession?.isResultsOpen === true
   const divisionName = bootstrap?.voterProfile?.divisionName ?? null
 
   return (
-    <header className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
-      <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:px-6">
-        <Link to="/" className="flex min-w-0 items-center gap-2 rounded-md font-semibold tracking-tight text-foreground">
+    // `data-app-header` lets the full-screen presentation hide the header.
+    <header
+      data-app-header
+      className="sticky top-0 z-40 border-b bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70"
+    >
+      <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6">
+        <Link
+          to="/"
+          aria-label={eventName}
+          className="flex min-w-0 items-center gap-2 rounded-md font-semibold tracking-tight text-foreground"
+        >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
             <TrophyIcon className="size-4" />
           </span>
-          <span className="truncate">{eventName}</span>
+          <span className="hidden truncate sm:inline">{eventName}</span>
         </Link>
 
         {divisionName && (
@@ -44,7 +52,7 @@ export function AppHeader({
           </Tooltip>
         )}
 
-        <nav className="ml-auto flex items-center gap-1">
+        <nav className="ml-auto flex shrink-0 items-center gap-1">
           {isSignedIn && (
             <Button asChild variant="ghost" size="sm">
               <Link to="/results" activeProps={ACTIVE_LINK_PROPS}>

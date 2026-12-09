@@ -1,6 +1,15 @@
-import { eq } from 'drizzle-orm'
+import { and, count, eq } from 'drizzle-orm'
 import { getDb, isDatabaseConfigured } from './index'
-import { categories, divisions, eventSettings, people } from './schema'
+import {
+  DEFAULT_SESSION_NAME,
+  DEFAULT_SESSION_SUBTITLE,
+  categories,
+  divisions,
+  people,
+  sessionCategories,
+  sessionDivisions,
+  sessions,
+} from './schema'
 
 const SEED_DIVISIONS: Array<{
   name: string
@@ -105,21 +114,8 @@ export async function seedDatabase() {
 
   const db = getDb()
 
-  // 1. Ensure default event settings row exists
-  await db
-    .insert(eventSettings)
-    .values({
-      id: 'default',
-      eventName: 'Company Farewell Awards',
-      eventSubtitle:
-        'Celebrate the people who made this journey unforgettable.',
-      votingOpen: true,
-      resultsOpen: false,
-      resultsRevealAt: null,
-    })
-    .onConflictDoNothing({ target: eventSettings.id })
-
-  // 2. Seed divisions and their people idempotently
+  // 1. Reusable library: divisions and their people (idempotent by name)
+  const seededDivisions: Array<{ id: string; sortOrder: number }> = []
   for (const divisionSeed of SEED_DIVISIONS) {
     await db
       .insert(divisions)
@@ -137,6 +133,7 @@ export async function seedDatabase() {
       .limit(1)
 
     if (!divisionRow) continue
+    seededDivisions.push({ id: divisionRow.id, sortOrder: divisionRow.sortOrder })
 
     for (const member of divisionSeed.members) {
       await db
@@ -150,26 +147,88 @@ export async function seedDatabase() {
     }
   }
 
-  // 3. Seed sample award categories idempotently by title
+  // 2. Reusable library: award categories (idempotent by title)
   const existingCategories = await db.select().from(categories)
-  const existingTitles = new Set(
-    existingCategories.map((c) => c.title.trim().toLowerCase()),
+  const categoryIdByTitle = new Map(
+    existingCategories.map((c) => [c.title.trim().toLowerCase(), c.id]),
   )
 
   for (const categorySeed of SEED_CATEGORIES) {
-    if (!existingTitles.has(categorySeed.title.trim().toLowerCase())) {
-      await db.insert(categories).values({
+    const key = categorySeed.title.trim().toLowerCase()
+    if (categoryIdByTitle.has(key)) continue
+    const [created] = await db
+      .insert(categories)
+      .values({
         title: categorySeed.title,
         description: categorySeed.description,
         emoji: categorySeed.emoji,
         sortOrder: categorySeed.sortOrder,
+      })
+      .returning({ id: categories.id })
+    if (created) categoryIdByTitle.set(key, created.id)
+  }
+
+  // 3. Default active session, only when no session exists at all
+  const [{ total: sessionCount }] = await db
+    .select({ total: count() })
+    .from(sessions)
+
+  let sessionId: string | null = null
+  if (sessionCount === 0) {
+    const [created] = await db
+      .insert(sessions)
+      .values({
+        name: DEFAULT_SESSION_NAME,
+        subtitle: DEFAULT_SESSION_SUBTITLE,
         isActive: true,
+      })
+      .returning({ id: sessions.id })
+    sessionId = created?.id ?? null
+  } else {
+    const [active] = await db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.isActive, true))
+      .limit(1)
+    sessionId = active?.id ?? null
+  }
+
+  // 4. Link the seeded library into the default (or currently active) session
+  if (sessionId) {
+    for (const division of seededDivisions) {
+      await db
+        .insert(sessionDivisions)
+        .values({ sessionId, divisionId: division.id, sortOrder: division.sortOrder })
+        .onConflictDoNothing({
+          target: [sessionDivisions.sessionId, sessionDivisions.divisionId],
+        })
+    }
+
+    for (const categorySeed of SEED_CATEGORIES) {
+      const categoryId = categoryIdByTitle.get(categorySeed.title.trim().toLowerCase())
+      if (!categoryId) continue
+      const [linked] = await db
+        .select({ id: sessionCategories.id })
+        .from(sessionCategories)
+        .where(
+          and(
+            eq(sessionCategories.sessionId, sessionId),
+            eq(sessionCategories.categoryId, categoryId),
+          ),
+        )
+        .limit(1)
+      if (linked) continue
+      await db.insert(sessionCategories).values({
+        sessionId,
+        categoryId,
+        sortOrder: categorySeed.sortOrder,
+        isEnabled: true,
       })
     }
   }
 
   console.log(
-    `Seed completed: ${SEED_DIVISIONS.length} divisions, ${SEED_DIVISIONS.reduce((acc, d) => acc + d.members.length, 0)} people, ${SEED_CATEGORIES.length} categories ensured.`,
+    `Seed completed: ${SEED_DIVISIONS.length} divisions, ${SEED_DIVISIONS.reduce((acc, d) => acc + d.members.length, 0)} people, ${SEED_CATEGORIES.length} categories ensured${sessionId ? ' and linked into the active session' : ' (no active session to link into)'}.`,
   )
 }
 

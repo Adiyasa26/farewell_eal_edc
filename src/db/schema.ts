@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm'
 import {
   boolean,
   integer,
@@ -7,34 +8,58 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
+import type { ResultsAccessMode } from '../lib/session-access'
 
-export const eventSettings = pgTable('event_settings', {
-  id: text('id').primaryKey().default('default'),
-  eventName: text('event_name').notNull().default('Company Farewell Awards'),
-  eventSubtitle: text('event_subtitle')
-    .notNull()
-    .default('Celebrate the people who made this journey unforgettable.'),
-  votingOpen: boolean('voting_open').notNull().default(true),
-  resultsOpen: boolean('results_open').notNull().default(false),
-  resultsRevealAt: timestamp('results_reveal_at', { withTimezone: true }),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-})
+export type { ResultsAccessMode } from '../lib/session-access'
 
+export const DEFAULT_SESSION_NAME = 'Company Farewell Awards'
+export const DEFAULT_SESSION_SUBTITLE =
+  'Celebrate the people who made this journey unforgettable.'
+
+const createdAt = () =>
+  timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+const updatedAt = () =>
+  timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+
+/**
+ * One awards event. Exactly one session may be active (live to voters);
+ * the partial unique index enforces that at the database level.
+ */
+export const sessions = pgTable(
+  'sessions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    name: text('name').notNull().default(DEFAULT_SESSION_NAME),
+    subtitle: text('subtitle').notNull().default(DEFAULT_SESSION_SUBTITLE),
+    isActive: boolean('is_active').notNull().default(false),
+    votingOpen: boolean('voting_open').notNull().default(true),
+    resultsOpen: boolean('results_open').notNull().default(false),
+    resultsRevealAt: timestamp('results_reveal_at', { withTimezone: true }),
+    resultsAccessMode: text('results_access_mode')
+      .$type<ResultsAccessMode>()
+      .notNull()
+      .default('everyone'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('sessions_single_active_idx')
+      .on(table.isActive)
+      .where(sql`${table.isActive} = true`),
+  ],
+)
+
+/** Reusable company directory: divisions. */
 export const divisions = pgTable('divisions', {
   id: uuid('id').primaryKey().defaultRandom(),
   name: text('name').notNull().unique(),
   description: text('description'),
   sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
 })
 
+/** Reusable company directory: people, grouped by division. */
 export const people = pgTable(
   'people',
   {
@@ -45,67 +70,117 @@ export const people = pgTable(
     name: text('name').notNull(),
     roleTitle: text('role_title'),
     avatarUrl: text('avatar_url'),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp('updated_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
   (table) => [
     uniqueIndex('people_division_id_name_idx').on(table.divisionId, table.name),
   ],
 )
 
+/** Reusable award category library. */
 export const categories = pgTable('categories', {
   id: uuid('id').primaryKey().defaultRandom(),
   title: text('title').notNull(),
   description: text('description'),
   emoji: text('emoji'),
   sortOrder: integer('sort_order').notNull().default(0),
-  isActive: boolean('is_active').notNull().default(true),
-  adminTiebreakWinnerPersonId: uuid('admin_tiebreak_winner_person_id').references(
-    () => people.id,
-    { onDelete: 'set null' },
-  ),
-  adminTiebreakNote: text('admin_tiebreak_note'),
-  adminTiebreakDecidedBy: text('admin_tiebreak_decided_by'),
-  adminTiebreakDecidedAt: timestamp('admin_tiebreak_decided_at', {
-    withTimezone: true,
-  }),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
 })
 
-export const voterProfiles = pgTable('voter_profiles', {
-  clerkUserId: text('clerk_user_id').primaryKey(),
-  email: text('email'),
-  displayName: text('display_name'),
-  avatarUrl: text('avatar_url'),
-  divisionId: uuid('division_id')
-    .notNull()
-    .references(() => divisions.id, { onDelete: 'restrict' }),
-  hasSubmitted: boolean('has_submitted').notNull().default(false),
-  submittedAt: timestamp('submitted_at', { withTimezone: true }),
-  createdAt: timestamp('created_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-  updatedAt: timestamp('updated_at', { withTimezone: true })
-    .notNull()
-    .defaultNow(),
-})
-
-export const nominations = pgTable(
-  'nominations',
+/** Divisions taking part in a session. */
+export const sessionDivisions = pgTable(
+  'session_divisions',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    voterClerkUserId: text('voter_clerk_user_id')
+    sessionId: uuid('session_id')
       .notNull()
-      .references(() => voterProfiles.clerkUserId, { onDelete: 'cascade' }),
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    divisionId: uuid('division_id')
+      .notNull()
+      .references(() => divisions.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('session_divisions_session_division_idx').on(
+      table.sessionId,
+      table.divisionId,
+    ),
+  ],
+)
+
+/** A session's ballot: library categories with per-session order, toggle and tie-breaker. */
+export const sessionCategories = pgTable(
+  'session_categories',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    categoryId: uuid('category_id')
+      .notNull()
+      .references(() => categories.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    isEnabled: boolean('is_enabled').notNull().default(true),
+    adminTiebreakWinnerPersonId: uuid('admin_tiebreak_winner_person_id').references(
+      () => people.id,
+      { onDelete: 'set null' },
+    ),
+    adminTiebreakNote: text('admin_tiebreak_note'),
+    adminTiebreakDecidedBy: text('admin_tiebreak_decided_by'),
+    adminTiebreakDecidedAt: timestamp('admin_tiebreak_decided_at', {
+      withTimezone: true,
+    }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('session_categories_session_category_idx').on(
+      table.sessionId,
+      table.categoryId,
+    ),
+  ],
+)
+
+/** Per-session voter onboarding and the one-time submission lock. */
+export const sessionVoters = pgTable(
+  'session_voters',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    clerkUserId: text('clerk_user_id').notNull(),
+    email: text('email'),
+    displayName: text('display_name'),
+    avatarUrl: text('avatar_url'),
+    divisionId: uuid('division_id')
+      .notNull()
+      .references(() => divisions.id, { onDelete: 'restrict' }),
+    hasSubmitted: boolean('has_submitted').notNull().default(false),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('session_voters_session_user_idx').on(
+      table.sessionId,
+      table.clerkUserId,
+    ),
+  ],
+)
+
+/** Per-session ballot votes: one nominee per voter per category. */
+export const sessionNominations = pgTable(
+  'session_nominations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    voterClerkUserId: text('voter_clerk_user_id').notNull(),
     voterDivisionId: uuid('voter_division_id')
       .notNull()
       .references(() => divisions.id, { onDelete: 'restrict' }),
@@ -118,21 +193,22 @@ export const nominations = pgTable(
     nomineeDivisionId: uuid('nominee_division_id')
       .notNull()
       .references(() => divisions.id, { onDelete: 'restrict' }),
-    createdAt: timestamp('created_at', { withTimezone: true })
-      .notNull()
-      .defaultNow(),
+    createdAt: createdAt(),
   },
   (table) => [
-    uniqueIndex('nominations_voter_category_idx').on(
+    uniqueIndex('session_nominations_session_voter_category_idx').on(
+      table.sessionId,
       table.voterClerkUserId,
       table.categoryId,
     ),
   ],
 )
 
-export type EventSettingsRow = typeof eventSettings.$inferSelect
+export type SessionRow = typeof sessions.$inferSelect
 export type DivisionRow = typeof divisions.$inferSelect
 export type PersonRow = typeof people.$inferSelect
 export type CategoryRow = typeof categories.$inferSelect
-export type VoterProfileRow = typeof voterProfiles.$inferSelect
-export type NominationRow = typeof nominations.$inferSelect
+export type SessionDivisionRow = typeof sessionDivisions.$inferSelect
+export type SessionCategoryRow = typeof sessionCategories.$inferSelect
+export type SessionVoterRow = typeof sessionVoters.$inferSelect
+export type SessionNominationRow = typeof sessionNominations.$inferSelect

@@ -2,6 +2,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   Building2Icon,
+  CheckCheckIcon,
   ListPlusIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -13,14 +14,7 @@ import {
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardAction,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -38,6 +32,8 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Spinner } from '@/components/ui/spinner'
+import { Switch } from '@/components/ui/switch'
 import {
   Table,
   TableBody,
@@ -46,9 +42,11 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PersonAvatar } from '@/components/person-avatar'
-import type { AdminDivision, AdminPerson } from '@/lib/app-types'
+import type { AdminDivision, AdminPerson, AdminSession } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
+import { moveItem } from '@/lib/session-access'
 import { cn } from '@/lib/utils'
 import {
   bulkCreatePeople,
@@ -57,91 +55,123 @@ import {
   deleteDivision,
   deletePerson,
   reorderDivisions,
+  setSessionDivisions,
+  toggleDivisionInSession,
   updateDivision,
   updatePerson,
 } from '@/server/functions/admin'
 import { ConfirmDeleteDialog } from './confirm-delete-dialog'
+import { PanelHeader } from './panel-header'
 import { BulkAddPeopleDialog, DivisionDialog, PersonDialog } from './people-dialogs'
 import { useAdminAction } from './use-admin-action'
 
 export function DivisionsPeopleTab({
+  session,
   divisions,
   people,
 }: {
+  session: AdminSession
   divisions: AdminDivision[]
   people: AdminPerson[]
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(divisions[0]?.id ?? null)
   // Fall back to the first division if the selected one was deleted.
   const selectedDivision = divisions.find((division) => division.id === selectedId) ?? divisions[0] ?? null
-  const divisionPeople = selectedDivision
-    ? people.filter((person) => person.divisionId === selectedDivision.id)
-    : []
+  const divisionPeople = selectedDivision ? people.filter((person) => person.divisionId === selectedDivision.id) : []
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+    <div className="grid min-w-0 gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
       <DivisionsPanel
+        session={session}
         divisions={divisions}
         selectedId={selectedDivision?.id ?? null}
         onSelect={setSelectedId}
-        onCreated={(id) => setSelectedId(id)}
       />
-      <PeoplePanel division={selectedDivision} divisions={divisions} people={divisionPeople} />
+      <PeoplePanel session={session} division={selectedDivision} divisions={divisions} people={divisionPeople} />
     </div>
   )
 }
 
 function DivisionsPanel({
+  session,
   divisions,
   selectedId,
   onSelect,
-  onCreated,
 }: {
+  session: AdminSession
   divisions: AdminDivision[]
   selectedId: string | null
   onSelect: (id: string) => void
-  onCreated: (id: string) => void
 }) {
-  const { run, isBusy } = useAdminAction()
+  const { run, isBusy, isPending } = useAdminAction()
+  const includedCount = divisions.filter((division) => division.inSelectedSession).length
+  const allIncluded = divisions.length > 0 && includedCount === divisions.length
 
   function move(index: number, offset: -1 | 1) {
-    const target = index + offset
-    if (target < 0 || target >= divisions.length) return
-    const orderedIds = divisions.map((division) => division.id)
-    ;[orderedIds[index], orderedIds[target]] = [orderedIds[target], orderedIds[index]]
+    const orderedIds = moveItem(
+      divisions.map((division) => division.id),
+      index,
+      offset,
+    )
     void run('reorder', () => reorderDivisions({ data: { orderedIds } }))
   }
 
   return (
     <Card className="gap-4">
-      <CardHeader>
-        <CardTitle>Divisions</CardTitle>
-        <CardDescription>{pluralize(divisions.length, 'division')}</CardDescription>
-        <CardAction>
-          <DivisionDialog
-            trigger={
-              <Button size="sm" variant="outline">
-                <PlusIcon data-icon="inline-start" />
-                Add
+      <PanelHeader
+        title="Divisions"
+        description={
+          <>
+            {pluralize(divisions.length, 'division')} in the directory · {includedCount} included in {session.name}
+          </>
+        }
+        actions={
+          <>
+            {!allIncluded && divisions.length > 0 && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={isBusy}
+                onClick={() =>
+                  void run(
+                    'include-all',
+                    () =>
+                      setSessionDivisions({
+                        data: { sessionId: session.id, divisionIds: divisions.map((division) => division.id) },
+                      }),
+                    `Every division is included in ${session.name}.`,
+                  )
+                }
+              >
+                {isPending('include-all') ? <Spinner data-icon="inline-start" /> : <CheckCheckIcon data-icon="inline-start" />}
+                Include all
               </Button>
-            }
-            onSave={async (values) => {
-              let createdId: string | null = null
-              const ok = await run(
-                'create-division',
-                async () => {
-                  const created = await createDivision({ data: values })
-                  createdId = created.id
-                  return created
-                },
-                `Added “${values.name}”.`,
-              )
-              if (ok && createdId) onCreated(createdId)
-              return ok
-            }}
-          />
-        </CardAction>
-      </CardHeader>
+            )}
+            <DivisionDialog
+              trigger={
+                <Button size="sm" variant="outline">
+                  <PlusIcon data-icon="inline-start" />
+                  Add
+                </Button>
+              }
+              onSave={async (values) => {
+                let createdId: string | null = null
+                const ok = await run(
+                  'create-division',
+                  async () => {
+                    const created = await createDivision({ data: { ...values, attachToSessionId: session.id } })
+                    createdId = created.id
+                    return created
+                  },
+                  `Added “${values.name}” and included it in ${session.name}.`,
+                )
+                if (ok && createdId) onSelect(createdId)
+                return ok
+              }}
+            />
+          </>
+        }
+      />
       <CardContent className="px-3">
         {divisions.length === 0 ? (
           <Empty className="border">
@@ -159,6 +189,7 @@ function DivisionsPanel({
               {divisions.map((division, index) => (
                 <DivisionRow
                   key={division.id}
+                  session={session}
                   division={division}
                   isSelected={division.id === selectedId}
                   canMoveUp={index > 0}
@@ -178,6 +209,7 @@ function DivisionsPanel({
 }
 
 function DivisionRow({
+  session,
   division,
   isSelected,
   canMoveUp,
@@ -187,6 +219,7 @@ function DivisionRow({
   onMove,
   run,
 }: {
+  session: AdminSession
   division: AdminDivision
   isSelected: boolean
   canMoveUp: boolean
@@ -200,10 +233,14 @@ function DivisionRow({
   const [deleteOpen, setDeleteOpen] = useState(false)
 
   return (
-    <li className="flex items-center gap-1">
+    <li className="flex min-w-0 items-center gap-1">
       <Button
         variant={isSelected ? 'secondary' : 'ghost'}
-        className={cn('h-auto min-w-0 flex-1 justify-between gap-2 py-2', isSelected && 'font-semibold')}
+        className={cn(
+          'h-auto min-w-0 flex-1 justify-between gap-2 py-2',
+          isSelected && 'font-semibold',
+          !division.inSelectedSession && 'text-muted-foreground',
+        )}
         aria-current={isSelected ? 'true' : undefined}
         onClick={onSelect}
       >
@@ -213,6 +250,25 @@ function DivisionRow({
           {division.peopleCount}
         </Badge>
       </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="flex">
+            <Switch
+              checked={division.inSelectedSession}
+              disabled={isBusy}
+              aria-label={`Include ${division.name} in ${session.name}`}
+              onCheckedChange={(checked) =>
+                void run(
+                  `include-${division.id}`,
+                  () => toggleDivisionInSession({ data: { sessionId: session.id, divisionId: division.id, included: checked } }),
+                  checked ? `${division.name} is included in ${session.name}.` : `${division.name} is excluded from ${session.name}.`,
+                )
+              }
+            />
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>{division.inSelectedSession ? `Included in ${session.name}` : `Not in ${session.name}`}</TooltipContent>
+      </Tooltip>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon-sm" aria-label={`Actions for ${division.name}`}>
@@ -250,11 +306,7 @@ function DivisionRow({
         open={editOpen}
         onOpenChange={setEditOpen}
         onSave={(values) =>
-          run(
-            `edit-division-${division.id}`,
-            () => updateDivision({ data: { id: division.id, ...values } }),
-            'Division updated.',
-          )
+          run(`edit-division-${division.id}`, () => updateDivision({ data: { id: division.id, ...values } }), 'Division updated.')
         }
       />
       <ConfirmDeleteDialog
@@ -263,16 +315,13 @@ function DivisionRow({
         title={`Delete “${division.name}”?`}
         description={
           <>
-            This also deletes the {pluralize(division.peopleCount, 'person', 'people')} in it and any votes they
-            received. It is blocked while voters are registered to this division ({division.voterCount} now).
+            This removes it from the directory and from {pluralize(division.usageCount, 'session')}, and deletes the{' '}
+            {pluralize(division.peopleCount, 'person', 'people')} in it with any votes they received. It is blocked while
+            voters in any session are registered to it.
           </>
         }
         onConfirm={() =>
-          run(
-            `delete-division-${division.id}`,
-            () => deleteDivision({ data: { id: division.id } }),
-            'Division deleted.',
-          )
+          run(`delete-division-${division.id}`, () => deleteDivision({ data: { id: division.id } }), 'Division deleted.')
         }
       />
     </li>
@@ -280,10 +329,12 @@ function DivisionRow({
 }
 
 function PeoplePanel({
+  session,
   division,
   divisions,
   people,
 }: {
+  session: AdminSession
   division: AdminDivision | null
   divisions: AdminDivision[]
   people: AdminPerson[]
@@ -346,17 +397,30 @@ function PeoplePanel({
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>{division.name}</CardTitle>
-        <CardDescription>
-          {pluralize(people.length, 'person', 'people')} · {division.submittedVoterCount} of {division.voterCount}{' '}
-          registered voters submitted
-        </CardDescription>
-        <CardAction className="flex gap-2">
-          {bulkAddButton}
-          {addPersonButton}
-        </CardAction>
-      </CardHeader>
+      <PanelHeader
+        title={
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="min-w-0 break-words">{division.name}</span>
+            {division.inSelectedSession ? (
+              <Badge variant="secondary">Included in {session.name}</Badge>
+            ) : (
+              <Badge variant="outline">Not in {session.name}</Badge>
+            )}
+          </span>
+        }
+        description={
+          <>
+            {pluralize(people.length, 'person', 'people')} · used in {pluralize(division.usageCount, 'session')} ·{' '}
+            {division.submittedVoterCount} of {division.voterCount} voters submitted in this session
+          </>
+        }
+        actions={
+          <>
+            {bulkAddButton}
+            {addPersonButton}
+          </>
+        }
+      />
       <CardContent>
         {people.length === 0 ? (
           <Empty className="border">
@@ -368,7 +432,7 @@ function PeoplePanel({
               <EmptyDescription>Divisions without people are disabled on the ballot.</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap justify-center gap-2">
                 {bulkAddButton}
                 {addPersonButton}
               </div>
@@ -379,20 +443,25 @@ function PeoplePanel({
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
-                <TableHead>Role</TableHead>
-                <TableHead className="w-24 text-right">Actions</TableHead>
+                <TableHead className="hidden sm:table-cell">Role</TableHead>
+                <TableHead className="w-20 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {people.map((person) => (
                 <TableRow key={person.id}>
-                  <TableCell>
-                    <div className="flex items-center gap-2.5">
+                  <TableCell className="max-w-0 sm:max-w-none">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <PersonAvatar name={person.name} avatarUrl={person.avatarUrl} size="sm" />
-                      <span className="font-medium">{person.name}</span>
+                      <div className="flex min-w-0 flex-col">
+                        <span className="truncate font-medium">{person.name}</span>
+                        {person.roleTitle && (
+                          <span className="truncate text-xs text-muted-foreground sm:hidden">{person.roleTitle}</span>
+                        )}
+                      </div>
                     </div>
                   </TableCell>
-                  <TableCell className="text-muted-foreground">{person.roleTitle ?? '—'}</TableCell>
+                  <TableCell className="hidden text-muted-foreground sm:table-cell">{person.roleTitle ?? '—'}</TableCell>
                   <TableCell>
                     <div className="flex justify-end gap-0.5">
                       <PersonDialog
@@ -416,7 +485,7 @@ function PeoplePanel({
                       />
                       <ConfirmDeleteDialog
                         title={`Remove ${person.name}?`}
-                        description="Any nominations this person received are deleted too. This cannot be undone."
+                        description="This removes them from the directory and every session. Any nominations they received are deleted too. This cannot be undone."
                         confirmLabel="Remove"
                         trigger={
                           <Button variant="ghost" size="icon-sm" aria-label={`Remove ${person.name}`}>
@@ -424,11 +493,7 @@ function PeoplePanel({
                           </Button>
                         }
                         onConfirm={() =>
-                          run(
-                            `delete-person-${person.id}`,
-                            () => deletePerson({ data: { id: person.id } }),
-                            `${person.name} removed.`,
-                          )
+                          run(`delete-person-${person.id}`, () => deletePerson({ data: { id: person.id } }), `${person.name} removed.`)
                         }
                       />
                     </div>

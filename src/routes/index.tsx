@@ -1,5 +1,10 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { NoCategoriesState, VotingClosedState, BallotSkeleton } from '@/components/nomination/ballot-states'
+import {
+  BallotSkeleton,
+  NoCategoriesState,
+  NoSessionState,
+  VotingClosedState,
+} from '@/components/nomination/ballot-states'
 import { DivisionOnboarding } from '@/components/nomination/division-onboarding'
 import { NominationWizard } from '@/components/nomination/nomination-wizard'
 import { SubmissionReceipt } from '@/components/nomination/submission-receipt'
@@ -16,13 +21,16 @@ export const Route = createFileRoute('/')({
     if (!bootstrap.envStatus.isFullyConfigured || !bootstrap.user) {
       return { kind: 'unavailable' as const }
     }
+    if (!bootstrap.activeSession) {
+      return { kind: 'no_session' as const }
+    }
     if (!bootstrap.voterProfile) {
       return { kind: 'onboarding' as const, divisions: await getOnboardingDivisions() }
     }
     return { kind: 'ballot' as const, form: await getNominationFormData() }
   },
   head: ({ match }) => ({
-    meta: [{ title: match.context.bootstrap.settings?.eventName ?? 'Company Farewell Awards' }],
+    meta: [{ title: match.context.bootstrap.activeSession?.name ?? 'Company Farewell Awards' }],
   }),
   pendingComponent: BallotSkeleton,
   component: HomePage,
@@ -34,6 +42,8 @@ function HomePage() {
 
   // The root route renders the setup checklist in this case.
   if (data.kind === 'unavailable') return null
+
+  if (data.kind === 'no_session') return <NoSessionState isAdmin={bootstrap.isAdmin} />
 
   if (data.kind === 'onboarding') {
     const displayName = bootstrap.user?.displayName ?? ''
@@ -50,7 +60,7 @@ function HomePage() {
         submittedAt={form.submittedAt}
         nominations={form.submittedNominations}
         voterDivisionName={form.voterDivision.name}
-        isResultsOpen={bootstrap.settings?.isResultsOpen === true}
+        isResultsOpen={bootstrap.activeSession?.isResultsOpen === true}
       />
     )
   }

@@ -8,12 +8,14 @@ A full-stack Company Nomination Award application built with **TanStack Start**,
 
 - **Typeform-Style Nomination Experience**: One-question-at-a-time ballot flow with progress tracking, keyboard shortcuts (`A`–`Z`, `Enter`, arrow navigation), search filtering, and a final review step before locking in selections.
 - **Cascading Division → Person Single-Choice Voting**: Voters first select their own division during onboarding, then nominate exactly **one person per active award category** by picking the nominee's division and person.
-- **Atomic One-Time Submission Lock**: Submitting a ballot atomically claims `voter_profiles.has_submitted = false -> true` on the server before inserting nominations, preventing duplicate submissions and rendering a read-only submission receipt afterward.
+- **Atomic One-Time Submission Lock**: Submitting a ballot atomically claims `session_voters.has_submitted = false -> true` (per session) on the server before inserting `session_nominations`, preventing duplicate submissions and rendering a read-only submission receipt afterward.
+- **Multi-Session Management + Reusable Libraries**: Divisions, people and award categories live in reusable libraries. Each **session** picks which divisions and categories take part (`session_divisions`, `session_categories` with per-session order, enabled toggle and tie-breaker). Exactly one session can be **active** (enforced by a partial unique index); voters only ever see the active session, and with every session deactivated they see a "no session is live" page. Admins create, edit, duplicate (reuse setup), activate/deactivate and delete sessions from `/admin?session=<id>`.
 - **3-Tier Grading & Tie-Breaker Engine**:
   1. **Tier 1 — Total Votes (`most_votes`)**: Nominee with the highest total vote count wins.
   2. **Tier 2 — Cross-Division Votes (`cross_division_tiebreak`)**: If tied on total votes, the nominee with more votes cast by voters from *other* divisions (`voter_division_id !== nominee_division_id`) wins.
   3. **Tier 3 — Admin Tie-Breaker (`admin_tiebreak` / `pending_admin_tiebreak`)**: If still tied on both total and cross-division votes, an admin selects the winner from the tied finalists in `/admin` with an optional note. Stale tie-breaker selections are automatically ignored if standings change.
-- **Locked & Scheduled Results Reveal (`/results`)**: Results stay strictly gated on the server until an admin opens them manually or the scheduled `resultsRevealAt` timestamp passes. While locked, voters see a live countdown and participation summary — **zero winner, nominee, or vote breakdown fields are returned by the server**.
+- **Locked & Scheduled Results Reveal (`/results`)**: Per session, results are either shared with **Everyone** (gated on the server until an admin opens them or the scheduled `resultsRevealAt` passes; voters see a countdown meanwhile) or presented on the **Big Screen (Admin Only)**, where voters only get a "presented live" notice. In both locked states **zero winner, nominee, or vote breakdown fields are returned by the server**.
+- **Typeform-Style Results Presentation**: `/results` shows one award per slide with a top progress bar, `N →` title, a big winner centerpiece and a bottom-right `1 / 5 ▲ ▼` dock. Admin big-screen mode (`/results?session=<id>&present=1`) hides each winner until **Reveal** (`Space` / `Enter` / `R`) and adds a full-screen toggle (`F`) that hides the app header.
 - **Clerk Organization-Gated Admin Panel (`/admin`)**: Every admin server function enforces `requireAdmin()`, allowing authorized committee members to manage event settings, voting/results reveal controls, divisions, people (including bulk line-by-line import), active categories, live vote tallies, and tie-breaker resolutions.
 - **System / Light / Dark Theme Switcher**: Supports `system`, `light`, and `dark` modes with a pre-hydration theme script to prevent flash of unstyled content.
 
@@ -100,7 +102,9 @@ Follow these steps in the [Clerk Dashboard](https://dashboard.clerk.com/) to mat
 
    *(If you prefer versioned SQL migrations, you can generate them into `./drizzle` with `bun run db:generate`.)*
 
-3. *(Optional)* Seed sample data (5 divisions, 15 nominees, 4 award categories, and default event settings — safe to re-run idempotently):
+   > **Upgrading from the single-event schema:** the session model replaces `event_settings`, `voter_profiles`, `nominations` and the per-category `is_active`/tie-break columns with `sessions`, `session_divisions`, `session_categories`, `session_voters` and `session_nominations`. `db:push` will ask to drop the old tables (existing ballots are not migrated). On first request with an empty `sessions` table the app creates a default active session with the whole library attached.
+
+3. *(Optional)* Seed sample data (5 reusable divisions, 15 nominees, 4 reusable award categories, and a default active session linking them — safe to re-run idempotently):
 
    ```bash
    bun run db:seed

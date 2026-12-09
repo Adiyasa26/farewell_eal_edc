@@ -13,25 +13,27 @@ import {
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
-import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import type { AdminCategory } from '@/lib/app-types'
 
 export interface CategoryFormValues {
   title: string
   emoji: string | null
   description: string | null
-  isActive: boolean
 }
+
+/** Library fields shared by session ballot rows and library rows. */
+export type CategoryLike = CategoryFormValues
 
 /** Add / edit an award category. The form resets each time the dialog opens. */
 export function CategoryDialog({
   trigger,
   category,
+  hint,
   onSave,
 }: {
   trigger: ReactNode
-  category?: AdminCategory
+  category?: CategoryLike
+  hint?: string
   onSave: (values: CategoryFormValues) => Promise<boolean>
 }) {
   const [open, setOpen] = useState(false)
@@ -43,6 +45,7 @@ export function CategoryDialog({
         {open && (
           <CategoryForm
             category={category}
+            hint={hint}
             onSave={async (values) => {
               const ok = await onSave(values)
               if (ok) setOpen(false)
@@ -56,15 +59,16 @@ export function CategoryDialog({
 
 function CategoryForm({
   category,
+  hint,
   onSave,
 }: {
-  category?: AdminCategory
+  category?: CategoryLike
+  hint?: string
   onSave: (values: CategoryFormValues) => Promise<void>
 }) {
   const [title, setTitle] = useState(category?.title ?? '')
   const [emoji, setEmoji] = useState(category?.emoji ?? '')
   const [description, setDescription] = useState(category?.description ?? '')
-  const [isActive, setIsActive] = useState(category?.isActive ?? true)
   const [pending, setPending] = useState(false)
   const isValid = title.trim().length > 0
 
@@ -79,14 +83,18 @@ function CategoryForm({
           title: title.trim(),
           emoji: emoji.trim() || null,
           description: description.trim() || null,
-          isActive,
         })
         setPending(false)
       }}
     >
       <DialogHeader>
-        <DialogTitle>{category ? 'Edit category' : 'Add award category'}</DialogTitle>
-        <DialogDescription>Each voter picks one person per active category.</DialogDescription>
+        <DialogTitle>{category ? 'Edit category' : 'New award category'}</DialogTitle>
+        <DialogDescription>
+          {hint ??
+            (category
+              ? 'Changes apply to every session that uses this category.'
+              : 'New categories are saved to the reusable library.')}
+        </DialogDescription>
       </DialogHeader>
       <FieldGroup className="gap-5">
         <div className="grid grid-cols-[5rem_1fr] gap-3">
@@ -124,10 +132,6 @@ function CategoryForm({
             onChange={(event) => setDescription(event.target.value)}
           />
           <FieldDescription>Shown as the subtitle on the ballot.</FieldDescription>
-        </Field>
-        <Field orientation="horizontal">
-          <Switch id="category-active" checked={isActive} onCheckedChange={setIsActive} />
-          <FieldLabel htmlFor="category-active">Active on the ballot</FieldLabel>
         </Field>
       </FieldGroup>
       <DialogFooter>

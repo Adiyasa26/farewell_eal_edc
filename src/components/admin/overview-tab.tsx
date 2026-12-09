@@ -1,10 +1,13 @@
-import { useHydrated } from '@tanstack/react-router'
+import { Link, useHydrated } from '@tanstack/react-router'
 import {
   CalendarIcon,
   CalendarX2Icon,
   LockIcon,
   LockOpenIcon,
+  MonitorPlayIcon,
   SaveIcon,
+  TvIcon,
+  UsersIcon,
   VoteIcon,
 } from 'lucide-react'
 import { useState } from 'react'
@@ -20,109 +23,102 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldGroup,
+  FieldLabel,
+  FieldTitle,
+} from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Progress } from '@/components/ui/progress'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { LocalDateTime } from '@/components/local-date-time'
-import type { AdminDashboardData } from '@/lib/app-types'
+import type { AdminDashboardData, AdminSession } from '@/lib/app-types'
 import { formatDateTime } from '@/lib/format'
-import { updateEventSettings } from '@/server/functions/admin'
+import { normalizeResultsAccessMode } from '@/lib/session-access'
+import { updateSession } from '@/server/functions/admin'
+import { buildSessionPayload } from './session-utils'
 import { useAdminAction } from './use-admin-action'
 
-type Settings = AdminDashboardData['settings']
-
-type SettingsPayload = Parameters<typeof updateEventSettings>[0]['data']
-
-function buildSettingsPayload(settings: Settings, overrides: Partial<SettingsPayload>): SettingsPayload {
-  return {
-    eventName: settings.eventName,
-    eventSubtitle: settings.eventSubtitle,
-    votingOpen: settings.votingOpen,
-    resultsOpen: settings.resultsOpen,
-    resultsRevealAt: settings.resultsRevealAt,
-    ...overrides,
-  }
-}
-
-export function OverviewTab({ data }: { data: AdminDashboardData }) {
+export function OverviewTab({ data, session }: { data: AdminDashboardData; session: AdminSession }) {
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <div className="flex flex-col gap-6">
-        <EventDetailsCard key={data.settings.updatedAt} settings={data.settings} />
-        <VotingCard settings={data.settings} />
-      </div>
-      <div className="flex flex-col gap-6">
-        <RevealCard settings={data.settings} />
+    <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+      <div className="flex min-w-0 flex-col gap-6">
+        <SessionDetailsCard key={`${session.id}:${session.updatedAt}`} session={session} />
+        <VotingCard session={session} />
         <ParticipationCard data={data} />
+      </div>
+      <div className="flex min-w-0 flex-col gap-6">
+        <ResultsAccessCard session={session} />
+        {session.resultsAccessMode === 'everyone' && <RevealCard session={session} />}
       </div>
     </div>
   )
 }
 
-function EventDetailsCard({ settings }: { settings: Settings }) {
+function SessionDetailsCard({ session }: { session: AdminSession }) {
   const { run, isPending } = useAdminAction()
-  const [eventName, setEventName] = useState(settings.eventName)
-  const [eventSubtitle, setEventSubtitle] = useState(settings.eventSubtitle)
-  const isDirty = eventName !== settings.eventName || eventSubtitle !== settings.eventSubtitle
-  const isValid = eventName.trim().length > 0
+  const [name, setName] = useState(session.name)
+  const [subtitle, setSubtitle] = useState(session.subtitle)
+  const isDirty = name !== session.name || subtitle !== session.subtitle
+  const isValid = name.trim().length > 0
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Event details</CardTitle>
+        <CardTitle>Session details</CardTitle>
         <CardDescription>Shown in the header, on the ballot and on the results page.</CardDescription>
       </CardHeader>
       <CardContent>
         <form
-          id="event-details-form"
+          id="session-details-form"
           onSubmit={(event) => {
             event.preventDefault()
             if (!isDirty || !isValid) return
             void run(
               'details',
               () =>
-                updateEventSettings({
-                  data: buildSettingsPayload(settings, {
-                    eventName: eventName.trim(),
-                    eventSubtitle: eventSubtitle.trim(),
-                  }),
+                updateSession({
+                  data: buildSessionPayload(session, { name: name.trim(), subtitle: subtitle.trim() }),
                 }),
-              'Event details saved.',
+              'Session details saved.',
             )
           }}
         >
           <FieldGroup>
             <Field data-invalid={!isValid || undefined}>
-              <FieldLabel htmlFor="event-name">Event title</FieldLabel>
+              <FieldLabel htmlFor="session-detail-name">Session name</FieldLabel>
               <Input
-                id="event-name"
-                value={eventName}
+                id="session-detail-name"
+                value={name}
                 maxLength={160}
                 aria-invalid={!isValid || undefined}
-                onChange={(event) => setEventName(event.target.value)}
+                onChange={(event) => setName(event.target.value)}
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="event-subtitle">Subtitle</FieldLabel>
+              <FieldLabel htmlFor="session-detail-subtitle">Subtitle</FieldLabel>
               <Textarea
-                id="event-subtitle"
-                value={eventSubtitle}
+                id="session-detail-subtitle"
+                value={subtitle}
                 maxLength={400}
                 rows={3}
-                onChange={(event) => setEventSubtitle(event.target.value)}
+                onChange={(event) => setSubtitle(event.target.value)}
               />
             </Field>
           </FieldGroup>
         </form>
       </CardContent>
       <CardFooter className="justify-end">
-        <Button type="submit" form="event-details-form" disabled={!isDirty || !isValid || isPending('details')}>
+        <Button type="submit" form="session-details-form" disabled={!isDirty || !isValid || isPending('details')}>
           {isPending('details') ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
           Save details
         </Button>
@@ -131,7 +127,7 @@ function EventDetailsCard({ settings }: { settings: Settings }) {
   )
 }
 
-function VotingCard({ settings }: { settings: Settings }) {
+function VotingCard({ session }: { session: AdminSession }) {
   const { run, isPending } = useAdminAction()
 
   return (
@@ -143,21 +139,19 @@ function VotingCard({ settings }: { settings: Settings }) {
         </CardTitle>
         <CardDescription>Closing voting blocks new ballots. Submitted ballots are kept.</CardDescription>
         <CardAction>
-          <Badge variant={settings.votingOpen ? 'default' : 'outline'}>
-            {settings.votingOpen ? 'Open' : 'Closed'}
-          </Badge>
+          <Badge variant={session.votingOpen ? 'default' : 'outline'}>{session.votingOpen ? 'Open' : 'Closed'}</Badge>
         </CardAction>
       </CardHeader>
       <CardContent>
         <Field orientation="horizontal">
           <Switch
             id="voting-open"
-            checked={settings.votingOpen}
+            checked={session.votingOpen}
             disabled={isPending('voting')}
             onCheckedChange={(checked) =>
               void run(
                 'voting',
-                () => updateEventSettings({ data: buildSettingsPayload(settings, { votingOpen: checked }) }),
+                () => updateSession({ data: buildSessionPayload(session, { votingOpen: checked }) }),
                 checked ? 'Voting is open.' : 'Voting is closed.',
               )
             }
@@ -170,67 +164,134 @@ function VotingCard({ settings }: { settings: Settings }) {
   )
 }
 
-function RevealCard({ settings }: { settings: Settings }) {
-  const { run, isPending, isBusy } = useAdminAction()
-  const hydrated = useHydrated()
-  const revealAtMs = settings.resultsRevealAt ? new Date(settings.resultsRevealAt).getTime() : null
-  const schedulePassed = revealAtMs !== null && revealAtMs <= Date.now()
-
-  let statusDetail: string
-  if (settings.resultsOpen) statusDetail = 'Opened manually. Everyone can see the winners.'
-  else if (settings.isResultsOpen) statusDetail = 'Opened by the scheduled reveal time.'
-  else if (settings.resultsRevealAt) statusDetail = 'Locked until the scheduled reveal time.'
-  else statusDetail = 'Locked. Voters see a countdown or a “coming soon” card.'
-
-  function openNow() {
-    void run(
-      'open',
-      () => updateEventSettings({ data: buildSettingsPayload(settings, { resultsOpen: true }) }),
-      'Results are now public.',
-    )
-  }
-
-  function lock() {
-    void run(
-      'lock',
-      () =>
-        updateEventSettings({
-          data: buildSettingsPayload(settings, {
-            resultsOpen: false,
-            // A past reveal time would keep results unlocked, so clear it.
-            resultsRevealAt: schedulePassed ? null : settings.resultsRevealAt,
-          }),
-        }),
-      schedulePassed ? 'Results locked and the past reveal time was cleared.' : 'Results locked.',
-    )
-  }
+function ResultsAccessCard({ session }: { session: AdminSession }) {
+  const { run, isPending } = useAdminAction()
+  const mode = session.resultsAccessMode
 
   return (
-    <Card className={settings.isResultsOpen ? 'border-primary/50' : undefined}>
+    <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          {settings.isResultsOpen ? (
-            <LockOpenIcon className="size-4 text-primary" />
-          ) : (
-            <LockIcon className="size-4 text-muted-foreground" />
-          )}
+          <TvIcon className="size-4 text-muted-foreground" />
+          Results access
+        </CardTitle>
+        <CardDescription>Choose who sees the winners for this session.</CardDescription>
+        <CardAction>{isPending('access') && <Spinner />}</CardAction>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-5">
+        <RadioGroup
+          value={mode}
+          aria-label="Results access mode"
+          disabled={isPending('access')}
+          onValueChange={(value) => {
+            const next = normalizeResultsAccessMode(value)
+            if (next === mode) return
+            void run(
+              'access',
+              () => updateSession({ data: buildSessionPayload(session, { resultsAccessMode: next }) }),
+              next === 'big_screen'
+                ? 'Results are now presented on the big screen only.'
+                : 'Results will be shared with everyone.',
+            )
+          }}
+        >
+          <FieldLabel htmlFor="access-everyone">
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldTitle>
+                  <UsersIcon className="size-4" />
+                  Everyone
+                </FieldTitle>
+                <FieldDescription>Voters see the winners on /results once you open or schedule the reveal.</FieldDescription>
+              </FieldContent>
+              <RadioGroupItem value="everyone" id="access-everyone" />
+            </Field>
+          </FieldLabel>
+          <FieldLabel htmlFor="access-big-screen">
+            <Field orientation="horizontal">
+              <FieldContent>
+                <FieldTitle>
+                  <MonitorPlayIcon className="size-4" />
+                  Big Screen (Admin Only)
+                </FieldTitle>
+                <FieldDescription>
+                  Only admins can open the results and reveal each award live. Voters see a “presented live” notice.
+                </FieldDescription>
+              </FieldContent>
+              <RadioGroupItem value="big_screen" id="access-big-screen" />
+            </Field>
+          </FieldLabel>
+        </RadioGroup>
+        <Button asChild>
+          <Link to="/results" search={{ session: session.id, present: true }}>
+            <MonitorPlayIcon data-icon="inline-start" />
+            Open Big Screen Presentation
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
+  )
+}
+
+function RevealCard({ session }: { session: AdminSession }) {
+  const { run, isPending, isBusy } = useAdminAction()
+  const hydrated = useHydrated()
+  const revealAtMs = session.resultsRevealAt ? new Date(session.resultsRevealAt).getTime() : null
+  const schedulePassed = revealAtMs !== null && revealAtMs <= Date.now()
+  const isOpen = session.isResultsUnlocked
+
+  let statusDetail: string
+  if (session.resultsOpen) statusDetail = 'Opened manually. Everyone can see the winners.'
+  else if (isOpen) statusDetail = 'Opened by the scheduled reveal time.'
+  else if (session.resultsRevealAt) statusDetail = 'Locked until the scheduled reveal time.'
+  else statusDetail = 'Locked. Voters see a countdown or a “coming soon” card.'
+
+  return (
+    <Card className={isOpen ? 'border-primary/50' : undefined}>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          {isOpen ? <LockOpenIcon className="size-4 text-primary" /> : <LockIcon className="size-4 text-muted-foreground" />}
           Results reveal
         </CardTitle>
         <CardDescription>{statusDetail}</CardDescription>
         <CardAction>
-          <Badge variant={settings.isResultsOpen ? 'default' : 'outline'}>
-            {settings.isResultsOpen ? 'Unlocked' : 'Locked'}
-          </Badge>
+          <Badge variant={isOpen ? 'default' : 'outline'}>{isOpen ? 'Unlocked' : 'Locked'}</Badge>
         </CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
-        {settings.isResultsOpen ? (
-          <Button variant="outline" onClick={lock} disabled={isBusy}>
+        {isOpen ? (
+          <Button
+            variant="outline"
+            disabled={isBusy}
+            onClick={() =>
+              void run(
+                'lock',
+                () =>
+                  updateSession({
+                    data: buildSessionPayload(session, {
+                      resultsOpen: false,
+                      // A past reveal time would keep results unlocked, so clear it.
+                      resultsRevealAt: schedulePassed ? null : session.resultsRevealAt,
+                    }),
+                  }),
+                schedulePassed ? 'Results locked and the past reveal time was cleared.' : 'Results locked.',
+              )
+            }
+          >
             {isPending('lock') ? <Spinner data-icon="inline-start" /> : <LockIcon data-icon="inline-start" />}
             Lock Results
           </Button>
         ) : (
-          <Button onClick={openNow} disabled={isBusy}>
+          <Button
+            disabled={isBusy}
+            onClick={() =>
+              void run(
+                'open',
+                () => updateSession({ data: buildSessionPayload(session, { resultsOpen: true }) }),
+                'Results are now public.',
+              )
+            }
+          >
             {isPending('open') ? <Spinner data-icon="inline-start" /> : <LockOpenIcon data-icon="inline-start" />}
             Open Results Now
           </Button>
@@ -239,7 +300,7 @@ function RevealCard({ settings }: { settings: Settings }) {
         <Separator />
 
         {hydrated ? (
-          <ScheduleForm key={settings.resultsRevealAt ?? 'none'} settings={settings} />
+          <ScheduleForm key={`${session.id}:${session.resultsRevealAt ?? 'none'}`} session={session} />
         ) : (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-4 w-32" />
@@ -256,9 +317,9 @@ function toTimeValue(date: Date): string {
 }
 
 /** Client-only: dates and times are entered in the admin's local time zone. */
-function ScheduleForm({ settings }: { settings: Settings }) {
+function ScheduleForm({ session }: { session: AdminSession }) {
   const { run, isPending, isBusy } = useAdminAction()
-  const initial = settings.resultsRevealAt ? new Date(settings.resultsRevealAt) : null
+  const initial = session.resultsRevealAt ? new Date(session.resultsRevealAt) : null
   const [date, setDate] = useState<Date | undefined>(initial ?? undefined)
   const [time, setTime] = useState(initial ? toTimeValue(initial) : '17:00')
   const [calendarOpen, setCalendarOpen] = useState(false)
@@ -331,10 +392,7 @@ function ScheduleForm({ settings }: { settings: Settings }) {
             if (!candidate) return
             void run(
               'schedule',
-              () =>
-                updateEventSettings({
-                  data: buildSettingsPayload(settings, { resultsRevealAt: candidate.toISOString() }),
-                }),
+              () => updateSession({ data: buildSessionPayload(session, { resultsRevealAt: candidate.toISOString() }) }),
               `Reveal scheduled for ${formatDateTime(candidate)}.`,
             )
           }}
@@ -348,7 +406,7 @@ function ScheduleForm({ settings }: { settings: Settings }) {
           onClick={() =>
             void run(
               'clear',
-              () => updateEventSettings({ data: buildSettingsPayload(settings, { resultsRevealAt: null }) }),
+              () => updateSession({ data: buildSessionPayload(session, { resultsRevealAt: null }) }),
               'Scheduled reveal cleared.',
             )
           }
@@ -375,14 +433,14 @@ function ParticipationCard({ data }: { data: AdminDashboardData }) {
       </CardHeader>
       <CardContent>
         {rows.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Add divisions to track participation.</p>
+          <p className="text-sm text-muted-foreground">Include divisions in this session to track participation.</p>
         ) : (
           <ul className="flex flex-col gap-4">
             {rows.map((row) => {
               const percent = row.registeredVoters > 0 ? (row.submittedVoters / row.registeredVoters) * 100 : 0
               return (
-                <li key={row.divisionId} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2 text-sm">
+                <li key={row.divisionId} className="flex min-w-0 flex-col gap-1.5">
+                  <div className="flex min-w-0 items-center justify-between gap-2 text-sm">
                     <span className="truncate font-medium">{row.divisionName}</span>
                     <span className="shrink-0 text-muted-foreground tabular-nums">
                       {row.submittedVoters} / {row.registeredVoters} submitted

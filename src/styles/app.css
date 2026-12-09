@@ -122,6 +122,11 @@
       color 200ms ease;
   }
 
+  /* Full-screen results presentation: only the progress bar, stage and dock remain. */
+  html[data-presentation]:fullscreen [data-app-header] {
+    display: none;
+  }
+
   /* Disables transitions for one frame while the theme class flips. */
   .theme-switching,
   .theme-switching * {

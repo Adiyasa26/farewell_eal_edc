@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { AwardIcon, LockIcon } from 'lucide-react'
+import { AwardIcon, CalendarClockIcon, LockIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import {
@@ -67,6 +67,34 @@ export function NoCategoriesState({ isAdmin }: { isAdmin: boolean }) {
           <EmptyContent>
             <Button asChild>
               <Link to="/admin">Set up categories</Link>
+            </Button>
+          </EmptyContent>
+        )}
+      </Empty>
+    </CenteredState>
+  )
+}
+
+/** No session is live: every session is deactivated (or none exists yet). */
+export function NoSessionState({ isAdmin }: { isAdmin: boolean }) {
+  return (
+    <CenteredState>
+      <Empty className="max-w-md animate-in border duration-500 fade-in">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CalendarClockIcon />
+          </EmptyMedia>
+          <EmptyTitle>No awards session is live</EmptyTitle>
+          <EmptyDescription>
+            {isAdmin
+              ? 'Every session is deactivated, so voters see this page. Activate a session in Admin to open the ballot.'
+              : 'The organizers have not opened an awards session yet. Check back soon.'}
+          </EmptyDescription>
+        </EmptyHeader>
+        {isAdmin && (
+          <EmptyContent>
+            <Button asChild>
+              <Link to="/admin">Manage sessions</Link>
             </Button>
           </EmptyContent>
         )}
