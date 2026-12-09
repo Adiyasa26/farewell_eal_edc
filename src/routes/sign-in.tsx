@@ -21,7 +21,7 @@ export const Route = createFileRoute('/sign-in')({
       throw redirect({ to: '/' })
     }
   },
-  head: () => ({ meta: [{ title: 'Sign in · Company Farewell Awards' }] }),
+  head: () => ({ meta: [{ title: 'Sign in · EAL EDC FAREWELL' }] }),
   component: SignInPage,
 })
 
@@ -55,7 +55,7 @@ function SignInPage() {
   const [isRedirecting, setIsRedirecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
-  const eventName = bootstrap.activeSession?.name ?? 'Company Farewell Awards'
+  const eventName = bootstrap.activeSession?.name ?? 'EAL EDC FAREWELL'
   const eventSubtitle =
     bootstrap.activeSession?.subtitle ?? 'Celebrate the people who made this journey unforgettable.'
   const isBusy = isRedirecting || fetchStatus === 'fetching'

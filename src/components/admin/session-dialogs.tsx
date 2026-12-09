@@ -115,7 +115,7 @@ function CreateSessionForm({
             value={name}
             maxLength={160}
             autoFocus
-            placeholder="Farewell Awards 2027"
+            placeholder="EAL EDC FAREWELL 2026"
             onChange={(event) => setName(event.target.value)}
           />
         </Field>

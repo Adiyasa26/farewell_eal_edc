@@ -1,4 +1,4 @@
-# Company Farewell Awards
+# EAL EDC FAREWELL
 
 A full-stack Company Nomination Award application built with **TanStack Start**, **Neon PostgreSQL + Drizzle ORM**, **Clerk Authentication (Google OAuth + Organization-gated Admin)**, **shadcn/ui**, and **Alchemy.run** (Cloudflare Workers deployment).
 

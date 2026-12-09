@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   AwardIcon,
   BarChart3Icon,
@@ -32,7 +32,8 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AdminDashboardData } from '@/lib/app-types'
-import { AdminOptimisticProvider, useAdminOptimistic } from './admin-optimistic'
+import { cn } from '@/lib/utils'
+import { createSession } from '@/server/functions/admin'
 import { CategoriesTab } from './categories-tab'
 import { DivisionsPeopleTab } from './divisions-people-tab'
 import { OverviewTab } from './overview-tab'
@@ -40,19 +41,14 @@ import { ResultsTab } from './results-tab'
 import { SessionBar } from './session-bar'
 import { CreateSessionDialog } from './session-dialogs'
 import { SessionsTab } from './sessions-tab'
-import { useCreateSession } from './use-session-mutations'
+import { useAdminAction } from './use-admin-action'
 
 export function AdminDashboard({ data }: { data: AdminDashboardData }) {
-  return (
-    <AdminOptimisticProvider data={data}>
-      <AdminDashboardView />
-    </AdminOptimisticProvider>
-  )
-}
-
-function AdminDashboardView() {
-  const { optimisticData: data, isSyncing } = useAdminOptimistic()
   const session = data.selectedSession
+  const isSwitchingSession = useRouterState({
+    select: (state) =>
+      state.isLoading && state.location.pathname === '/admin' && state.location.href !== state.resolvedLocation?.href,
+  })
 
   return (
     <div className="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-6 px-4 py-8 sm:gap-8 sm:px-6 sm:py-10">
@@ -64,16 +60,11 @@ function AdminDashboardView() {
             {data.divisions.length} divisions, {data.people.length} people and {data.libraryCategories.length} categories
           </p>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {isSyncing && (
-            <Badge
-              variant="outline"
-              role="status"
-              aria-live="polite"
-              className="gap-1.5 px-2.5 py-1 text-xs font-normal text-muted-foreground duration-300 animate-in fade-in"
-            >
-              <Spinner className="size-3" />
-              Syncing…
+        <div className="flex flex-wrap items-center gap-2">
+          {isSwitchingSession && (
+            <Badge variant="outline" className="gap-1.5 px-2.5 py-1 text-sm">
+              <Spinner />
+              Loading session…
             </Badge>
           )}
           {data.adminOrg.name && (
@@ -85,7 +76,11 @@ function AdminDashboardView() {
         </div>
       </header>
 
-      {session ? <SessionWorkspace data={data} session={session} /> : <NoSessions data={data} />}
+      {session ? (
+        <SessionWorkspace data={data} session={session} isSwitchingSession={isSwitchingSession} />
+      ) : (
+        <NoSessions data={data} />
+      )}
     </div>
   )
 }
@@ -93,9 +88,11 @@ function AdminDashboardView() {
 function SessionWorkspace({
   data,
   session,
+  isSwitchingSession,
 }: {
   data: AdminDashboardData
   session: NonNullable<AdminDashboardData['selectedSession']>
+  isSwitchingSession: boolean
 }) {
   const kpis = [
     {
@@ -128,78 +125,86 @@ function SessionWorkspace({
     <>
       <SessionBar sessions={data.sessions} selectedSession={session} />
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        {kpis.map((kpi) => (
-          <Card key={kpi.label} className="gap-2 py-5">
-            <CardHeader className="px-4 sm:px-5">
-              <CardDescription className="flex items-center justify-between gap-2">
-                <span className="truncate">{kpi.label}</span>
-                <kpi.icon className="size-4 shrink-0" />
-              </CardDescription>
-              <CardTitle className="text-3xl font-semibold tabular-nums">{kpi.value}</CardTitle>
-            </CardHeader>
-            <CardContent className="px-4 text-xs text-muted-foreground sm:px-5">{kpi.detail}</CardContent>
-          </Card>
-        ))}
-      </div>
-
-      <Tabs defaultValue="overview" className="min-w-0 gap-6">
-        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-          <TabsList>
-            <TabsTrigger value="sessions">
-              <CalendarRangeIcon />
-              Sessions
-            </TabsTrigger>
-            <TabsTrigger value="overview">
-              <LayoutDashboardIcon />
-              Overview &amp; Reveal
-            </TabsTrigger>
-            <TabsTrigger value="categories">
-              <AwardIcon />
-              Categories
-            </TabsTrigger>
-            <TabsTrigger value="people">
-              <UsersIcon />
-              Divisions &amp; People
-            </TabsTrigger>
-            <TabsTrigger value="results">
-              <BarChart3Icon />
-              Results &amp; Tie-Breakers
-              {data.summary.pendingTiebreaksCount > 0 && (
-                <Badge variant="destructive" className="ml-1 tabular-nums">
-                  {data.summary.pendingTiebreaksCount}
-                </Badge>
-              )}
-            </TabsTrigger>
-          </TabsList>
+      <div
+        className={cn(
+          'flex min-w-0 flex-col gap-6 transition-opacity duration-200 sm:gap-8',
+          isSwitchingSession && 'pointer-events-none opacity-50',
+        )}
+      >
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {kpis.map((kpi) => (
+            <Card key={kpi.label} className="gap-2 py-5">
+              <CardHeader className="px-4 sm:px-5">
+                <CardDescription className="flex items-center justify-between gap-2">
+                  <span className="truncate">{kpi.label}</span>
+                  <kpi.icon className="size-4 shrink-0" />
+                </CardDescription>
+                <CardTitle className="text-3xl font-semibold tabular-nums">{kpi.value}</CardTitle>
+              </CardHeader>
+              <CardContent className="px-4 text-xs text-muted-foreground sm:px-5">{kpi.detail}</CardContent>
+            </Card>
+          ))}
         </div>
-        <TabsContent value="sessions">
-          <SessionsTab sessions={data.sessions} selectedSessionId={session.id} />
-        </TabsContent>
-        <TabsContent value="overview">
-          <OverviewTab key={session.id} data={data} session={session} />
-        </TabsContent>
-        <TabsContent value="categories">
-          <CategoriesTab
-            key={session.id}
-            session={session}
-            sessionCategories={data.sessionCategories}
-            libraryCategories={data.libraryCategories}
-          />
-        </TabsContent>
-        <TabsContent value="people">
-          <DivisionsPeopleTab session={session} divisions={data.divisions} people={data.people} />
-        </TabsContent>
-        <TabsContent value="results">
-          <ResultsTab key={session.id} data={data} session={session} />
-        </TabsContent>
-      </Tabs>
+
+        <Tabs defaultValue="overview" className="min-w-0 gap-6">
+          <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+            <TabsList>
+              <TabsTrigger value="sessions">
+                <CalendarRangeIcon />
+                Sessions
+              </TabsTrigger>
+              <TabsTrigger value="overview">
+                <LayoutDashboardIcon />
+                Overview &amp; Reveal
+              </TabsTrigger>
+              <TabsTrigger value="categories">
+                <AwardIcon />
+                Categories
+              </TabsTrigger>
+              <TabsTrigger value="people">
+                <UsersIcon />
+                Divisions &amp; People
+              </TabsTrigger>
+              <TabsTrigger value="results">
+                <BarChart3Icon />
+                Results &amp; Tie-Breakers
+                {data.summary.pendingTiebreaksCount > 0 && (
+                  <Badge variant="destructive" className="ml-1 tabular-nums">
+                    {data.summary.pendingTiebreaksCount}
+                  </Badge>
+                )}
+              </TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value="sessions">
+            <SessionsTab sessions={data.sessions} selectedSessionId={session.id} />
+          </TabsContent>
+          <TabsContent value="overview">
+            <OverviewTab key={session.id} data={data} session={session} />
+          </TabsContent>
+          <TabsContent value="categories">
+            <CategoriesTab
+              key={session.id}
+              session={session}
+              sessionCategories={data.sessionCategories}
+              libraryCategories={data.libraryCategories}
+            />
+          </TabsContent>
+          <TabsContent value="people">
+            <DivisionsPeopleTab session={session} divisions={data.divisions} people={data.people} />
+          </TabsContent>
+          <TabsContent value="results">
+            <ResultsTab key={session.id} data={data} session={session} />
+          </TabsContent>
+        </Tabs>
+      </div>
     </>
   )
 }
 
 function NoSessions({ data }: { data: AdminDashboardData }) {
-  const createSessionAndOpen = useCreateSession()
+  const navigate = useNavigate()
+  const { run } = useAdminAction()
 
   return (
     <Empty className="border">
@@ -222,7 +227,21 @@ function NoSessions({ data }: { data: AdminDashboardData }) {
               Create session
             </Button>
           }
-          onCreate={createSessionAndOpen}
+          onCreate={async (values) => {
+            let createdId: string | null = null
+            const ok = await run(
+              'create-session',
+              async () => {
+                const created = await createSession({ data: values })
+                createdId = created.id
+                return created
+              },
+              `Created “${values.name}”.`,
+              { affectsBootstrap: values.activate },
+            )
+            if (ok && createdId) void navigate({ to: '/admin', search: { session: createdId } })
+            return ok
+          }}
         />
       </EmptyContent>
     </Empty>

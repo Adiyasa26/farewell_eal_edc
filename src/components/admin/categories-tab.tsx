@@ -31,16 +31,8 @@ import {
 } from '@/components/ui/empty'
 import { Field, FieldLabel } from '@/components/ui/field'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
-import {
-  patchAddCategoryToSession,
-  patchCategoryEnabled,
-  patchDeleteCategory,
-  patchInsertCategory,
-  patchRemoveCategoryFromSession,
-  patchReorderSessionCategories,
-  patchUpdateCategory,
-} from '@/lib/admin-optimistic-updates'
 import type { AdminLibraryCategory, AdminSession, AdminSessionCategory } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
 import { moveItem } from '@/lib/session-access'
@@ -54,7 +46,7 @@ import {
   toggleSessionCategory,
   updateCategory,
 } from '@/server/functions/admin'
-import { CategoryDialog, type CategoryFormValues } from './category-dialog'
+import { CategoryDialog } from './category-dialog'
 import { ConfirmDeleteDialog } from './confirm-delete-dialog'
 import { PanelHeader } from './panel-header'
 import { useAdminAction } from './use-admin-action'
@@ -105,55 +97,6 @@ function CategoryLabel({
   )
 }
 
-/** Shared optimistic category mutations for both cards. */
-function useCategoryMutations(session: AdminSession) {
-  const { mutate, fire } = useAdminAction()
-
-  return {
-    /** Server id needed: waits for the create call only, then inserts the row at once. */
-    create: (values: CategoryFormValues, attach: boolean) =>
-      mutate({
-        key: attach ? 'create' : 'create-library',
-        action: () => createCategory({ data: { ...values, attachToSessionId: attach ? session.id : null } }),
-        onResult: (created) => patchInsertCategory(created, created.attachedToSessionId),
-        success: attach ? `Added “${values.title}” to ${session.name}.` : `Added “${values.title}” to the library.`,
-      }),
-    update: (categoryId: string, values: CategoryFormValues) =>
-      fire({
-        key: `edit-${categoryId}`,
-        action: () => updateCategory({ data: { id: categoryId, ...values } }),
-        optimistic: patchUpdateCategory(categoryId, values),
-        queueKey: `category:${categoryId}`,
-        coalesce: true,
-        success: 'Category updated.',
-      }),
-    attach: (category: { id: string; title: string }) =>
-      mutate({
-        key: `attach-${category.id}`,
-        action: () => addCategoryToSession({ data: { sessionId: session.id, categoryId: category.id } }),
-        optimistic: patchAddCategoryToSession(session.id, category.id),
-        queueKey: `session-category:${session.id}:${category.id}`,
-        success: `Added “${category.title}” to ${session.name}.`,
-      }),
-    detach: (category: { categoryId: string; title: string }) =>
-      fire({
-        key: `remove-${category.categoryId}`,
-        action: () => removeCategoryFromSession({ data: { sessionId: session.id, categoryId: category.categoryId } }),
-        optimistic: patchRemoveCategoryFromSession(session.id, category.categoryId),
-        queueKey: `session-category:${session.id}:${category.categoryId}`,
-        success: `Removed “${category.title}” from this session.`,
-      }),
-    remove: (categoryId: string) =>
-      fire({
-        key: `delete-${categoryId}`,
-        action: () => deleteCategory({ data: { id: categoryId } }),
-        optimistic: patchDeleteCategory(categoryId),
-        queueKey: `category:${categoryId}`,
-        success: 'Category deleted from the library.',
-      }),
-  }
-}
-
 function SessionCategoriesCard({
   session,
   sessionCategories,
@@ -163,38 +106,21 @@ function SessionCategoriesCard({
   sessionCategories: AdminSessionCategory[]
   libraryCategories: AdminLibraryCategory[]
 }) {
-  const { mutate } = useAdminAction()
-  const categories = useCategoryMutations(session)
+  const { run, pendingKey, isBusy, isPending } = useAdminAction()
   const enabledCount = sessionCategories.filter((category) => category.isEnabled).length
   const available = libraryCategories.filter((category) => !category.inSelectedSession)
+  const isReordering = pendingKey?.startsWith('reorder-') === true
 
   function move(index: number, offset: -1 | 1) {
-    // Computed from the optimistic order, so back-to-back clicks build on each other.
+    const category = sessionCategories[index]
+    if (!category) return
     const orderedCategoryIds = moveItem(
-      sessionCategories.map((category) => category.categoryId),
+      sessionCategories.map((item) => item.categoryId),
       index,
       offset,
     )
-    void mutate({
-      key: 'reorder',
-      action: () => reorderSessionCategories({ data: { sessionId: session.id, orderedCategoryIds } }),
-      optimistic: patchReorderSessionCategories(session.id, orderedCategoryIds),
-      // One request at a time, newest order wins: an older response can never revert a newer click.
-      queueKey: `reorder-categories:${session.id}`,
-      coalesce: true,
-    })
-  }
-
-  function setEnabled(category: AdminSessionCategory, isEnabled: boolean) {
-    void mutate({
-      key: `enabled-${category.categoryId}`,
-      action: () =>
-        toggleSessionCategory({ data: { sessionId: session.id, categoryId: category.categoryId, isEnabled } }),
-      optimistic: patchCategoryEnabled(session.id, category.categoryId, isEnabled),
-      queueKey: `category-enabled:${session.id}:${category.categoryId}`,
-      coalesce: true,
-      success: isEnabled ? `“${category.title}” is on the ballot.` : `“${category.title}” is hidden.`,
-    })
+    const key = offset === -1 ? `reorder-up-${category.categoryId}` : `reorder-down-${category.categoryId}`
+    void run(key, () => reorderSessionCategories({ data: { sessionId: session.id, orderedCategoryIds } }))
   }
 
   return (
@@ -204,7 +130,7 @@ function SessionCategoriesCard({
         description={`${enabledCount} of ${pluralize(sessionCategories.length, 'category', 'categories')} on the ballot. Voters answer them in this order.`}
         actions={
           <>
-            <AddFromLibraryDialog session={session} available={available} onAdd={categories.attach} />
+            <AddFromLibraryDialog session={session} available={available} />
             <CategoryDialog
               hint={`Saved to the reusable library and added to “${session.name}”.`}
               trigger={
@@ -213,7 +139,13 @@ function SessionCategoriesCard({
                   New category
                 </Button>
               }
-              onSave={(values) => categories.create(values, true)}
+              onSave={(values) =>
+                run(
+                  'create',
+                  () => createCategory({ data: { ...values, attachToSessionId: session.id } }),
+                  `Added “${values.title}” to ${session.name}.`,
+                )
+              }
             />
           </>
         }
@@ -230,13 +162,19 @@ function SessionCategoriesCard({
             </EmptyHeader>
           </Empty>
         ) : (
-          <ol className="flex flex-col gap-2">
-            {sessionCategories.map((category, index) => (
+          <ol className={cn('flex flex-col gap-2 transition-opacity', isReordering && 'opacity-60')}>
+            {sessionCategories.map((category, index) => {
+              const isRowPending =
+                isPending(`enabled-${category.categoryId}`) ||
+                isPending(`remove-${category.categoryId}`) ||
+                isPending(`edit-${category.categoryId}`)
+              return (
               <li
-                key={category.categoryId}
+                key={category.sessionCategoryId}
                 className={cn(
-                  'flex min-w-0 flex-col gap-3 rounded-lg border p-3 transition-colors sm:flex-row sm:items-center',
+                  'flex min-w-0 flex-col gap-3 rounded-lg border p-3 transition-opacity sm:flex-row sm:items-center',
                   !category.isEnabled && 'bg-muted/40',
+                  isRowPending && 'opacity-60',
                 )}
               >
                 <div className="flex min-w-0 flex-1 items-start gap-2">
@@ -245,19 +183,19 @@ function SessionCategoriesCard({
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Move ${category.title} up`}
-                      disabled={index === 0}
+                      disabled={index === 0 || isBusy}
                       onClick={() => move(index, -1)}
                     >
-                      <ArrowUpIcon />
+                      {isPending(`reorder-up-${category.categoryId}`) ? <Spinner /> : <ArrowUpIcon />}
                     </Button>
                     <Button
                       variant="ghost"
                       size="icon-xs"
                       aria-label={`Move ${category.title} down`}
-                      disabled={index === sessionCategories.length - 1}
+                      disabled={index === sessionCategories.length - 1 || isBusy}
                       onClick={() => move(index, 1)}
                     >
-                      <ArrowDownIcon />
+                      {isPending(`reorder-down-${category.categoryId}`) ? <Spinner /> : <ArrowDownIcon />}
                     </Button>
                   </div>
                   <CategoryLabel emoji={category.emoji} title={category.title} description={category.description}>
@@ -268,13 +206,24 @@ function SessionCategoriesCard({
                 <div className="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
                   <Field orientation="horizontal" className="w-auto">
                     <Switch
-                      id={`enabled-${category.categoryId}`}
+                      id={`enabled-${category.sessionCategoryId}`}
                       checked={category.isEnabled}
-                      onCheckedChange={(checked) => setEnabled(category, checked)}
+                      disabled={isBusy}
+                      onCheckedChange={(checked) =>
+                        void run(
+                          `enabled-${category.categoryId}`,
+                          () =>
+                            toggleSessionCategory({
+                              data: { sessionId: session.id, categoryId: category.categoryId, isEnabled: checked },
+                            }),
+                          checked ? `“${category.title}” is on the ballot.` : `“${category.title}” is hidden.`,
+                        )
+                      }
                     />
-                    <FieldLabel htmlFor={`enabled-${category.categoryId}`} className="text-sm font-normal">
+                    <FieldLabel htmlFor={`enabled-${category.sessionCategoryId}`} className="text-sm font-normal">
                       On ballot
                     </FieldLabel>
+                    {isPending(`enabled-${category.categoryId}`) && <Spinner />}
                   </Field>
                   <div className="flex gap-0.5">
                     <CategoryDialog
@@ -284,7 +233,13 @@ function SessionCategoriesCard({
                           <PencilIcon />
                         </Button>
                       }
-                      onSave={(values) => categories.update(category.categoryId, values)}
+                      onSave={(values) =>
+                        run(
+                          `edit-${category.categoryId}`,
+                          () => updateCategory({ data: { id: category.categoryId, ...values } }),
+                          'Category updated.',
+                        )
+                      }
                     />
                     <ConfirmDeleteDialog
                       title={`Remove “${category.title}” from ${session.name}?`}
@@ -292,15 +247,25 @@ function SessionCategoriesCard({
                       confirmLabel="Remove"
                       trigger={
                         <Button variant="ghost" size="icon-sm" aria-label={`Remove ${category.title} from session`}>
-                          <MinusCircleIcon />
+                          {isPending(`remove-${category.categoryId}`) ? <Spinner /> : <MinusCircleIcon />}
                         </Button>
                       }
-                      onConfirm={() => categories.detach(category)}
+                      onConfirm={() =>
+                        run(
+                          `remove-${category.categoryId}`,
+                          () =>
+                            removeCategoryFromSession({
+                              data: { sessionId: session.id, categoryId: category.categoryId },
+                            }),
+                          `Removed “${category.title}” from this session.`,
+                        )
+                      }
                     />
                   </div>
                 </div>
               </li>
-            ))}
+              )
+            })}
           </ol>
         )}
       </CardContent>
@@ -308,15 +273,8 @@ function SessionCategoriesCard({
   )
 }
 
-function AddFromLibraryDialog({
-  session,
-  available,
-  onAdd,
-}: {
-  session: AdminSession
-  available: AdminLibraryCategory[]
-  onAdd: (category: AdminLibraryCategory) => Promise<boolean>
-}) {
+function AddFromLibraryDialog({ session, available }: { session: AdminSession; available: AdminLibraryCategory[] }) {
+  const { run, isPending, isBusy } = useAdminAction()
   const [open, setOpen] = useState(false)
 
   return (
@@ -345,12 +303,28 @@ function AddFromLibraryDialog({
         ) : (
           <ScrollArea className="max-h-[60svh]">
             <ul className="flex flex-col gap-2 pr-3">
-              {/* Added rows leave this list at once (optimistic), so several can be added back-to-back. */}
               {available.map((category) => (
-                <li key={category.id} className="flex min-w-0 items-center gap-3 rounded-lg border p-3">
+                <li
+                  key={category.id}
+                  className={cn(
+                    'flex min-w-0 items-center gap-3 rounded-lg border p-3 transition-opacity',
+                    isPending(`add-${category.id}`) && 'opacity-60',
+                  )}
+                >
                   <CategoryLabel emoji={category.emoji} title={category.title} description={category.description} />
-                  <Button size="sm" variant="secondary" onClick={() => void onAdd(category)}>
-                    <PlusIcon data-icon="inline-start" />
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={isBusy}
+                    onClick={() =>
+                      void run(
+                        `add-${category.id}`,
+                        () => addCategoryToSession({ data: { sessionId: session.id, categoryId: category.id } }),
+                        `Added “${category.title}” to ${session.name}.`,
+                      )
+                    }
+                  >
+                    {isPending(`add-${category.id}`) ? <Spinner data-icon="inline-start" /> : <PlusIcon data-icon="inline-start" />}
                     Add
                   </Button>
                 </li>
@@ -364,7 +338,7 @@ function AddFromLibraryDialog({
 }
 
 function LibraryCard({ session, libraryCategories }: { session: AdminSession; libraryCategories: AdminLibraryCategory[] }) {
-  const categories = useCategoryMutations(session)
+  const { run, isPending, isBusy } = useAdminAction()
 
   return (
     <Card>
@@ -384,7 +358,7 @@ function LibraryCard({ session, libraryCategories }: { session: AdminSession; li
                 Add to library
               </Button>
             }
-            onSave={(values) => categories.create(values, false)}
+            onSave={(values) => run('create-library', () => createCategory({ data: values }), `Added “${values.title}” to the library.`)}
           />
         }
       />
@@ -401,10 +375,18 @@ function LibraryCard({ session, libraryCategories }: { session: AdminSession; li
           </Empty>
         ) : (
           <ul className="flex flex-col gap-2">
-            {libraryCategories.map((category) => (
+            {libraryCategories.map((category) => {
+              const isRowPending =
+                isPending(`attach-${category.id}`) ||
+                isPending(`edit-library-${category.id}`) ||
+                isPending(`delete-${category.id}`)
+              return (
               <li
                 key={category.id}
-                className="flex min-w-0 flex-col gap-3 rounded-lg border p-3 sm:flex-row sm:items-center"
+                className={cn(
+                  'flex min-w-0 flex-col gap-3 rounded-lg border p-3 transition-opacity sm:flex-row sm:items-center',
+                  isRowPending && 'opacity-60',
+                )}
               >
                 <CategoryLabel emoji={category.emoji} title={category.title} description={category.description}>
                   <Badge variant="outline">Used in {pluralize(category.usageCount, 'session')}</Badge>
@@ -417,8 +399,23 @@ function LibraryCard({ session, libraryCategories }: { session: AdminSession; li
                 </CategoryLabel>
                 <div className="flex shrink-0 flex-wrap items-center gap-1">
                   {!category.inSelectedSession && (
-                    <Button size="sm" variant="secondary" onClick={() => void categories.attach(category)}>
-                      <PlusIcon data-icon="inline-start" />
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={isBusy}
+                      onClick={() =>
+                        void run(
+                          `attach-${category.id}`,
+                          () => addCategoryToSession({ data: { sessionId: session.id, categoryId: category.id } }),
+                          `Added “${category.title}” to ${session.name}.`,
+                        )
+                      }
+                    >
+                      {isPending(`attach-${category.id}`) ? (
+                        <Spinner data-icon="inline-start" />
+                      ) : (
+                        <PlusIcon data-icon="inline-start" />
+                      )}
                       Add to session
                     </Button>
                   )}
@@ -429,7 +426,13 @@ function LibraryCard({ session, libraryCategories }: { session: AdminSession; li
                         <PencilIcon />
                       </Button>
                     }
-                    onSave={(values) => categories.update(category.id, values)}
+                    onSave={(values) =>
+                      run(
+                        `edit-library-${category.id}`,
+                        () => updateCategory({ data: { id: category.id, ...values } }),
+                        'Category updated.',
+                      )
+                    }
                   />
                   <ConfirmDeleteDialog
                     title={`Delete “${category.title}” from the library?`}
@@ -443,11 +446,18 @@ function LibraryCard({ session, libraryCategories }: { session: AdminSession; li
                         <Trash2Icon />
                       </Button>
                     }
-                    onConfirm={() => categories.remove(category.id)}
+                    onConfirm={() =>
+                      run(
+                        `delete-${category.id}`,
+                        () => deleteCategory({ data: { id: category.id } }),
+                        'Category deleted from the library.',
+                      )
+                    }
                   />
                 </div>
               </li>
-            ))}
+              )
+            })}
           </ul>
         )}
       </CardContent>

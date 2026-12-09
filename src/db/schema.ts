@@ -12,7 +12,7 @@ import type { ResultsAccessMode } from '../lib/session-access'
 
 export type { ResultsAccessMode } from '../lib/session-access'
 
-export const DEFAULT_SESSION_NAME = 'Company Farewell Awards'
+export const DEFAULT_SESSION_NAME = 'EAL EDC FAREWELL'
 export const DEFAULT_SESSION_SUBTITLE =
   'Celebrate the people who made this journey unforgettable.'
 

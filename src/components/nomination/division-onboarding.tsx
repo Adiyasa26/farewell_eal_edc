@@ -15,6 +15,7 @@ import {
 import type { OnboardingDivision } from '@/lib/app-types'
 import { invalidateBootstrapCache } from '@/lib/bootstrap-cache'
 import { getErrorMessage, optionLetter, pluralize } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { selectMyDivision } from '@/server/functions/event'
 import { ChoiceList, ChoiceOption } from './choice-option'
 import { ConfirmBar, QuestionLayout } from './question-layout'
@@ -122,21 +123,23 @@ export function DivisionOnboarding({
             }}
           />
         )}
-        <ChoiceList label="Your division">
-          {visible.map((division, index) => (
-            <ChoiceOption
-              key={division.id}
-              letter={optionLetter(index)}
-              label={division.name}
-              description={division.description || pluralize(division.peopleCount, 'person', 'people')}
-              selected={selectedId === division.id}
-              onSelect={() => setSelectedId(division.id)}
-            />
-          ))}
-          {visible.length === 0 && (
-            <p className="py-2 text-sm text-muted-foreground">No divisions match “{query}”.</p>
-          )}
-        </ChoiceList>
+        <div className={cn('transition-opacity', pending && 'pointer-events-none opacity-60')}>
+          <ChoiceList label="Your division">
+            {visible.map((division, index) => (
+              <ChoiceOption
+                key={division.id}
+                letter={optionLetter(index)}
+                label={division.name}
+                description={division.description || pluralize(division.peopleCount, 'person', 'people')}
+                selected={selectedId === division.id}
+                onSelect={() => setSelectedId(division.id)}
+              />
+            ))}
+            {visible.length === 0 && (
+              <p className="py-2 text-sm text-muted-foreground">No divisions match “{query}”.</p>
+            )}
+          </ChoiceList>
+        </div>
       </QuestionLayout>
     </div>
   )

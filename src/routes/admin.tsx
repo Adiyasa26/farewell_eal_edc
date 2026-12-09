@@ -26,7 +26,7 @@ export const Route = createFileRoute('/admin')({
     }
     return getAdminDashboardData({ data: { sessionId: deps.sessionId } })
   },
-  head: () => ({ meta: [{ title: 'Admin · Company Farewell Awards' }] }),
+  head: () => ({ meta: [{ title: 'Admin · EAL EDC FAREWELL' }] }),
   pendingComponent: AdminSkeleton,
   component: AdminPage,
 })

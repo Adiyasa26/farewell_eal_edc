@@ -40,7 +40,7 @@ export const Route = createFileRoute('/results')({
         title:
           loaderData && 'eventName' in loaderData
             ? `Results · ${loaderData.eventName}`
-            : 'Results · Company Farewell Awards',
+            : 'Results · EAL EDC FAREWELL',
       },
     ],
   }),

@@ -30,7 +30,7 @@ export const Route = createFileRoute('/')({
     return { kind: 'ballot' as const, form: await getNominationFormData() }
   },
   head: ({ match }) => ({
-    meta: [{ title: match.context.bootstrap.activeSession?.name ?? 'Company Farewell Awards' }],
+    meta: [{ title: match.context.bootstrap.activeSession?.name ?? 'EAL EDC FAREWELL' }],
   }),
   pendingComponent: BallotSkeleton,
   component: HomePage,

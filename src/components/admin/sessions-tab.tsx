@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import {
   CirclePauseIcon,
   CopyIcon,
@@ -26,12 +26,13 @@ import { Spinner } from '@/components/ui/spinner'
 import type { AdminSessionSummary } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { createSession, deleteSession, setActiveSession, updateSession } from '@/server/functions/admin'
 import { ConfirmDeleteDialog } from './confirm-delete-dialog'
 import { PanelHeader } from './panel-header'
-import { CreateSessionDialog, EditSessionDialog, type CreateSessionValues } from './session-dialogs'
-import { resultsStatusLabel } from './session-utils'
+import { CreateSessionDialog, type CreateSessionValues } from './session-dialogs'
+import { EditSessionDialog } from './session-dialogs'
+import { buildSessionPayload, resultsStatusLabel } from './session-utils'
 import { useAdminAction } from './use-admin-action'
-import { useCreateSession, useSessionMutations } from './use-session-mutations'
 
 export function SessionsTab({
   sessions,
@@ -40,7 +41,24 @@ export function SessionsTab({
   sessions: AdminSessionSummary[]
   selectedSessionId: string | null
 }) {
-  const create = useCreateSession()
+  const navigate = useNavigate()
+  const { run } = useAdminAction()
+
+  async function create(values: CreateSessionValues) {
+    let createdId: string | null = null
+    const ok = await run(
+      'create-session',
+      async () => {
+        const created = await createSession({ data: values })
+        createdId = created.id
+        return created
+      },
+      `Created “${values.name}”.`,
+      { affectsBootstrap: values.activate },
+    )
+    if (ok && createdId) void navigate({ to: '/admin', search: { session: createdId } })
+    return ok
+  }
 
   return (
     <Card>
@@ -89,17 +107,26 @@ function SessionRow({
   onDuplicate: (values: CreateSessionValues) => Promise<boolean>
 }) {
   const navigate = useNavigate()
-  const { isPending } = useAdminAction()
-  const { setActive, updateSettings, remove } = useSessionMutations()
+  const { run, isPending, isBusy } = useAdminAction()
   const [editOpen, setEditOpen] = useState(false)
   const [duplicateOpen, setDuplicateOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const isOpening = useRouterState({
+    select: (state) =>
+      state.isLoading &&
+      state.location.pathname === '/admin' &&
+      state.location.href !== state.resolvedLocation?.href &&
+      (state.location.search as { session?: string } | undefined)?.session === session.id,
+  })
+  const isRowPending =
+    isPending('toggle-active') || isPending(`edit-session-${session.id}`) || isPending(`delete-session-${session.id}`)
 
   return (
     <li
       className={cn(
-        'flex min-w-0 flex-col gap-3 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between',
+        'flex min-w-0 flex-col gap-3 rounded-lg border p-4 transition-opacity sm:flex-row sm:items-center sm:justify-between',
         isSelected && 'border-primary/50 bg-accent/30',
+        isRowPending && 'opacity-60',
       )}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
@@ -129,8 +156,13 @@ function SessionRow({
 
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {!isSelected && (
-          <Button variant="outline" size="sm" onClick={() => void navigate({ to: '/admin', search: { session: session.id } })}>
-            <Settings2Icon data-icon="inline-start" />
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={isOpening}
+            onClick={() => void navigate({ to: '/admin', search: { session: session.id } })}
+          >
+            {isOpening ? <Spinner data-icon="inline-start" /> : <Settings2Icon data-icon="inline-start" />}
             Manage
           </Button>
         )}
@@ -138,23 +170,34 @@ function SessionRow({
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => void setActive(null, { key: `toggle-active-${session.id}`, success: 'Session deactivated.' })}
+            disabled={isBusy}
+            onClick={() =>
+              void run(
+                'toggle-active',
+                () => setActiveSession({ data: { id: null } }),
+                'Session deactivated.',
+                { affectsBootstrap: true },
+              )
+            }
           >
-            {isPending(`toggle-active-${session.id}`) ? <Spinner data-icon="inline-start" /> : <CirclePauseIcon data-icon="inline-start" />}
+            {isPending('toggle-active') ? <Spinner data-icon="inline-start" /> : <CirclePauseIcon data-icon="inline-start" />}
             Deactivate
           </Button>
         ) : (
           <Button
             variant="secondary"
             size="sm"
+            disabled={isBusy}
             onClick={() =>
-              void setActive(session.id, {
-                key: `toggle-active-${session.id}`,
-                success: `“${session.name}” is now live to voters.`,
-              })
+              void run(
+                'toggle-active',
+                () => setActiveSession({ data: { id: session.id } }),
+                `“${session.name}” is now live to voters.`,
+                { affectsBootstrap: true },
+              )
             }
           >
-            {isPending(`toggle-active-${session.id}`) ? <Spinner data-icon="inline-start" /> : <RadioIcon data-icon="inline-start" />}
+            {isPending('toggle-active') ? <Spinner data-icon="inline-start" /> : <RadioIcon data-icon="inline-start" />}
             Activate
           </Button>
         )}
@@ -195,10 +238,14 @@ function SessionRow({
         open={editOpen}
         onOpenChange={setEditOpen}
         session={session}
-        onSave={(values) => {
-          void updateSettings(session, values, { key: `edit-session-${session.id}`, success: 'Session updated.' })
-          return Promise.resolve(true)
-        }}
+        onSave={(values) =>
+          run(
+            `edit-session-${session.id}`,
+            () => updateSession({ data: buildSessionPayload(session, values) }),
+            'Session updated.',
+            { affectsBootstrap: session.isActive },
+          )
+        }
       />
       <CreateSessionDialog
         open={duplicateOpen}
@@ -219,9 +266,15 @@ function SessionRow({
             Library divisions, people and categories are kept. This cannot be undone.
           </>
         }
-        onConfirm={() => {
-          void remove(session, { isSelected })
-          return Promise.resolve(true)
+        onConfirm={async () => {
+          const ok = await run(
+            `delete-session-${session.id}`,
+            () => deleteSession({ data: { id: session.id } }),
+            'Session deleted.',
+            { affectsBootstrap: session.isActive },
+          )
+          if (ok && isSelected) void navigate({ to: '/admin', search: {} })
+          return ok
         }}
       />
     </li>

@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate, useRouterState } from '@tanstack/react-router'
 import { CirclePauseIcon, MonitorPlayIcon, PlusIcon, RadioIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Badge } from '@/components/ui/badge'
@@ -14,9 +14,10 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import type { AdminSession, AdminSessionSummary } from '@/lib/app-types'
+import { cn } from '@/lib/utils'
+import { createSession, setActiveSession } from '@/server/functions/admin'
 import { CreateSessionDialog } from './session-dialogs'
 import { useAdminAction } from './use-admin-action'
-import { useCreateSession, useSessionMutations } from './use-session-mutations'
 
 /** Which session is live to voters vs. which one this admin is managing. */
 export function SessionBar({
@@ -27,19 +28,30 @@ export function SessionBar({
   selectedSession: AdminSession
 }) {
   const navigate = useNavigate()
-  const { isPending } = useAdminAction()
-  const { setActive } = useSessionMutations()
-  const createSessionAndOpen = useCreateSession()
+  const { run, isPending, isBusy } = useAdminAction()
   const [createOpen, setCreateOpen] = useState(false)
+  const isSwitchingSession = useRouterState({
+    select: (state) =>
+      state.isLoading && state.location.pathname === '/admin' && state.location.href !== state.resolvedLocation?.href,
+  })
   const activeSession = sessions.find((session) => session.isActive) ?? null
   const isLive = selectedSession.isActive
+  const isTogglingLive = isPending('activate') || isPending('deactivate')
 
   return (
     <Card className="gap-0 py-4">
-      <CardContent className="flex flex-col gap-4 px-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+      <CardContent
+        className={cn(
+          'flex flex-col gap-4 px-4 transition-opacity sm:px-6 lg:flex-row lg:items-center lg:justify-between',
+          isTogglingLive && 'opacity-60',
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Managing</span>
+            <span className="flex items-center gap-1.5 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Managing
+              {isSwitchingSession && <Spinner className="size-3" />}
+            </span>
             <Select
               value={selectedSession.id}
               onValueChange={(id) => void navigate({ to: '/admin', search: { session: id } })}
@@ -83,11 +95,14 @@ export function SessionBar({
             <Button
               variant="outline"
               size="sm"
+              disabled={isBusy}
               onClick={() =>
-                void setActive(null, {
-                  key: 'deactivate',
-                  success: 'Session deactivated. Voters see no active session.',
-                })
+                void run(
+                  'deactivate',
+                  () => setActiveSession({ data: { id: null } }),
+                  'Session deactivated. Voters see no active session.',
+                  { affectsBootstrap: true },
+                )
               }
             >
               {isPending('deactivate') ? <Spinner data-icon="inline-start" /> : <CirclePauseIcon data-icon="inline-start" />}
@@ -96,11 +111,14 @@ export function SessionBar({
           ) : (
             <Button
               size="sm"
+              disabled={isBusy}
               onClick={() =>
-                void setActive(selectedSession.id, {
-                  key: 'activate',
-                  success: `“${selectedSession.name}” is now live to voters.`,
-                })
+                void run(
+                  'activate',
+                  () => setActiveSession({ data: { id: selectedSession.id } }),
+                  `“${selectedSession.name}” is now live to voters.`,
+                  { affectsBootstrap: true },
+                )
               }
             >
               {isPending('activate') ? <Spinner data-icon="inline-start" /> : <RadioIcon data-icon="inline-start" />}
@@ -123,7 +141,21 @@ export function SessionBar({
                 New session
               </Button>
             }
-            onCreate={createSessionAndOpen}
+            onCreate={async (values) => {
+              let createdId: string | null = null
+              const ok = await run(
+                'create-session',
+                async () => {
+                  const created = await createSession({ data: values })
+                  createdId = created.id
+                  return created
+                },
+                `Created “${values.name}”.`,
+                { affectsBootstrap: values.activate },
+              )
+              if (ok && createdId) void navigate({ to: '/admin', search: { session: createdId } })
+              return ok
+            }}
           />
         </div>
       </CardContent>

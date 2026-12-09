@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ThemeToggle } from '@/components/theme-toggle'
 import type { AppBootstrap } from '@/lib/app-types'
@@ -19,11 +20,15 @@ export function AppHeader({
   bootstrap: AppBootstrap | null
   clerkEnabled?: boolean
 }) {
-  const eventName = bootstrap?.activeSession?.name ?? 'Company Farewell Awards'
+  const eventName = bootstrap?.activeSession?.name ?? 'EAL EDC FAREWELL'
   const isSignedIn = Boolean(bootstrap?.user)
   const isAdmin = bootstrap?.isAdmin === true
   const isResultsOpen = bootstrap?.activeSession?.isResultsOpen === true
   const divisionName = bootstrap?.voterProfile?.divisionName ?? null
+  const pendingPath = useRouterState({
+    select: (state) =>
+      state.isLoading && state.location.href !== state.resolvedLocation?.href ? state.location.pathname : null,
+  })
 
   return (
     // `data-app-header` lets the full-screen presentation hide the header.
@@ -58,7 +63,13 @@ export function AppHeader({
           {isSignedIn && (
             <Button asChild variant="ghost" size="sm">
               <Link to="/results" activeProps={ACTIVE_LINK_PROPS}>
-                {isResultsOpen ? <LockOpenIcon data-icon="inline-start" /> : <LockIcon data-icon="inline-start" />}
+                {pendingPath === '/results' ? (
+                  <Spinner data-icon="inline-start" />
+                ) : isResultsOpen ? (
+                  <LockOpenIcon data-icon="inline-start" />
+                ) : (
+                  <LockIcon data-icon="inline-start" />
+                )}
                 Results
               </Link>
             </Button>
@@ -66,7 +77,11 @@ export function AppHeader({
           {isSignedIn && isAdmin && (
             <Button asChild variant="ghost" size="sm">
               <Link to="/admin" activeProps={ACTIVE_LINK_PROPS}>
-                <ShieldCheckIcon data-icon="inline-start" />
+                {pendingPath === '/admin' ? (
+                  <Spinner data-icon="inline-start" />
+                ) : (
+                  <ShieldCheckIcon data-icon="inline-start" />
+                )}
                 Admin
               </Link>
             </Button>
@@ -93,7 +108,7 @@ export function AppHeader({
 }
 
 /** Transitions faster than this (cached or preloaded routes) never show the bar. */
-const LOADING_BAR_DELAY_MS = 150
+const LOADING_BAR_DELAY_MS = 80
 
 /**
  * A 2px progress bar on the header's bottom edge for slow route transitions.

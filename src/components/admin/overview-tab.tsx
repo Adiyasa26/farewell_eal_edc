@@ -37,13 +37,17 @@ import { Progress } from '@/components/ui/progress'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { LocalDateTime } from '@/components/local-date-time'
 import type { AdminDashboardData, AdminSession } from '@/lib/app-types'
 import { formatDateTime } from '@/lib/format'
 import { normalizeResultsAccessMode } from '@/lib/session-access'
-import { useSessionMutations } from './use-session-mutations'
+import { cn } from '@/lib/utils'
+import { updateSession } from '@/server/functions/admin'
+import { buildSessionPayload } from './session-utils'
+import { useAdminAction } from './use-admin-action'
 
 export function OverviewTab({ data, session }: { data: AdminDashboardData; session: AdminSession }) {
   return (
@@ -62,7 +66,7 @@ export function OverviewTab({ data, session }: { data: AdminDashboardData; sessi
 }
 
 function SessionDetailsCard({ session }: { session: AdminSession }) {
-  const { updateSettings } = useSessionMutations()
+  const { run, isPending } = useAdminAction()
   const [name, setName] = useState(session.name)
   const [subtitle, setSubtitle] = useState(session.subtitle)
   const isDirty = name !== session.name || subtitle !== session.subtitle
@@ -77,13 +81,18 @@ function SessionDetailsCard({ session }: { session: AdminSession }) {
       <CardContent>
         <form
           id="session-details-form"
+          className={cn('transition-opacity', isPending('details') && 'opacity-60')}
           onSubmit={(event) => {
             event.preventDefault()
             if (!isDirty || !isValid) return
-            void updateSettings(
-              session,
-              { name: name.trim(), subtitle: subtitle.trim() },
-              { key: 'details', success: 'Session details saved.' },
+            void run(
+              'details',
+              () =>
+                updateSession({
+                  data: buildSessionPayload(session, { name: name.trim(), subtitle: subtitle.trim() }),
+                }),
+              'Session details saved.',
+              { affectsBootstrap: session.isActive },
             )
           }}
         >
@@ -112,8 +121,8 @@ function SessionDetailsCard({ session }: { session: AdminSession }) {
         </form>
       </CardContent>
       <CardFooter className="justify-end">
-        <Button type="submit" form="session-details-form" disabled={!isDirty || !isValid}>
-          <SaveIcon data-icon="inline-start" />
+        <Button type="submit" form="session-details-form" disabled={!isDirty || !isValid || isPending('details')}>
+          {isPending('details') ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
           Save details
         </Button>
       </CardFooter>
@@ -122,7 +131,7 @@ function SessionDetailsCard({ session }: { session: AdminSession }) {
 }
 
 function VotingCard({ session }: { session: AdminSession }) {
-  const { updateSettings } = useSessionMutations()
+  const { run, isPending } = useAdminAction()
 
   return (
     <Card>
@@ -137,19 +146,22 @@ function VotingCard({ session }: { session: AdminSession }) {
         </CardAction>
       </CardHeader>
       <CardContent>
-        <Field orientation="horizontal">
+        <Field orientation="horizontal" className={cn('transition-opacity', isPending('voting') && 'opacity-60')}>
           <Switch
             id="voting-open"
             checked={session.votingOpen}
+            disabled={isPending('voting')}
             onCheckedChange={(checked) =>
-              void updateSettings(
-                session,
-                { votingOpen: checked },
-                { key: 'voting', success: checked ? 'Voting is open.' : 'Voting is closed.' },
+              void run(
+                'voting',
+                () => updateSession({ data: buildSessionPayload(session, { votingOpen: checked }) }),
+                checked ? 'Voting is open.' : 'Voting is closed.',
+                { affectsBootstrap: session.isActive },
               )
             }
           />
           <FieldLabel htmlFor="voting-open">Accept nominations</FieldLabel>
+          {isPending('voting') && <Spinner />}
         </Field>
       </CardContent>
     </Card>
@@ -157,7 +169,7 @@ function VotingCard({ session }: { session: AdminSession }) {
 }
 
 function ResultsAccessCard({ session }: { session: AdminSession }) {
-  const { updateSettings } = useSessionMutations()
+  const { run, isPending } = useAdminAction()
   const mode = session.resultsAccessMode
 
   return (
@@ -168,24 +180,24 @@ function ResultsAccessCard({ session }: { session: AdminSession }) {
           Results access
         </CardTitle>
         <CardDescription>Choose who sees the winners for this session.</CardDescription>
+        <CardAction>{isPending('access') && <Spinner />}</CardAction>
       </CardHeader>
       <CardContent className="flex flex-col gap-5">
         <RadioGroup
           value={mode}
           aria-label="Results access mode"
+          disabled={isPending('access')}
+          className={cn('transition-opacity', isPending('access') && 'opacity-60')}
           onValueChange={(value) => {
             const next = normalizeResultsAccessMode(value)
             if (next === mode) return
-            void updateSettings(
-              session,
-              { resultsAccessMode: next },
-              {
-                key: 'access',
-                success:
-                  next === 'big_screen'
-                    ? 'Results are now presented on the big screen only.'
-                    : 'Results will be shared with everyone.',
-              },
+            void run(
+              'access',
+              () => updateSession({ data: buildSessionPayload(session, { resultsAccessMode: next }) }),
+              next === 'big_screen'
+                ? 'Results are now presented on the big screen only.'
+                : 'Results will be shared with everyone.',
+              { affectsBootstrap: session.isActive },
             )
           }}
         >
@@ -228,7 +240,8 @@ function ResultsAccessCard({ session }: { session: AdminSession }) {
 }
 
 function RevealCard({ session }: { session: AdminSession }) {
-  const { updateSettings } = useSessionMutations()
+  const action = useAdminAction()
+  const { run, isPending, isBusy } = action
   const hydrated = useHydrated()
   const revealAtMs = session.resultsRevealAt ? new Date(session.resultsRevealAt).getTime() : null
   const schedulePassed = revealAtMs !== null && revealAtMs <= Date.now()
@@ -252,35 +265,43 @@ function RevealCard({ session }: { session: AdminSession }) {
           <Badge variant={isOpen ? 'default' : 'outline'}>{isOpen ? 'Unlocked' : 'Locked'}</Badge>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-5">
+      <CardContent className={cn('flex flex-col gap-5 transition-opacity', isBusy && 'opacity-60')}>
         {isOpen ? (
           <Button
             variant="outline"
+            disabled={isBusy}
             onClick={() =>
-              void updateSettings(
-                session,
-                {
-                  resultsOpen: false,
-                  // A past reveal time would keep results unlocked, so clear it.
-                  resultsRevealAt: schedulePassed ? null : session.resultsRevealAt,
-                },
-                {
-                  key: 'lock',
-                  success: schedulePassed ? 'Results locked and the past reveal time was cleared.' : 'Results locked.',
-                },
+              void run(
+                'lock',
+                () =>
+                  updateSession({
+                    data: buildSessionPayload(session, {
+                      resultsOpen: false,
+                      // A past reveal time would keep results unlocked, so clear it.
+                      resultsRevealAt: schedulePassed ? null : session.resultsRevealAt,
+                    }),
+                  }),
+                schedulePassed ? 'Results locked and the past reveal time was cleared.' : 'Results locked.',
+                { affectsBootstrap: session.isActive },
               )
             }
           >
-            <LockIcon data-icon="inline-start" />
+            {isPending('lock') ? <Spinner data-icon="inline-start" /> : <LockIcon data-icon="inline-start" />}
             Lock Results
           </Button>
         ) : (
           <Button
+            disabled={isBusy}
             onClick={() =>
-              void updateSettings(session, { resultsOpen: true }, { key: 'open', success: 'Results are now public.' })
+              void run(
+                'open',
+                () => updateSession({ data: buildSessionPayload(session, { resultsOpen: true }) }),
+                'Results are now public.',
+                { affectsBootstrap: session.isActive },
+              )
             }
           >
-            <LockOpenIcon data-icon="inline-start" />
+            {isPending('open') ? <Spinner data-icon="inline-start" /> : <LockOpenIcon data-icon="inline-start" />}
             Open Results Now
           </Button>
         )}
@@ -288,7 +309,7 @@ function RevealCard({ session }: { session: AdminSession }) {
         <Separator />
 
         {hydrated ? (
-          <ScheduleForm key={`${session.id}:${session.resultsRevealAt ?? 'none'}`} session={session} />
+          <ScheduleForm key={`${session.id}:${session.resultsRevealAt ?? 'none'}`} session={session} action={action} />
         ) : (
           <div className="flex flex-col gap-3">
             <Skeleton className="h-4 w-32" />
@@ -305,8 +326,14 @@ function toTimeValue(date: Date): string {
 }
 
 /** Client-only: dates and times are entered in the admin's local time zone. */
-function ScheduleForm({ session }: { session: AdminSession }) {
-  const { updateSettings } = useSessionMutations()
+function ScheduleForm({
+  session,
+  action,
+}: {
+  session: AdminSession
+  action: ReturnType<typeof useAdminAction>
+}) {
+  const { run, isPending, isBusy } = action
   const initial = session.resultsRevealAt ? new Date(session.resultsRevealAt) : null
   const [date, setDate] = useState<Date | undefined>(initial ?? undefined)
   const [time, setTime] = useState(initial ? toTimeValue(initial) : '17:00')
@@ -375,27 +402,33 @@ function ScheduleForm({ session }: { session: AdminSession }) {
       {candidate && !isFuture && <p className="text-sm text-destructive">Pick a time in the future.</p>}
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={!isFuture || isUnchanged}
+          disabled={!isFuture || isUnchanged || isBusy}
           onClick={() => {
             if (!candidate) return
-            void updateSettings(
-              session,
-              { resultsRevealAt: candidate.toISOString() },
-              { key: 'schedule', success: `Reveal scheduled for ${formatDateTime(candidate)}.` },
+            void run(
+              'schedule',
+              () => updateSession({ data: buildSessionPayload(session, { resultsRevealAt: candidate.toISOString() }) }),
+              `Reveal scheduled for ${formatDateTime(candidate)}.`,
+              { affectsBootstrap: session.isActive },
             )
           }}
         >
-          <SaveIcon data-icon="inline-start" />
+          {isPending('schedule') ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
           Save schedule
         </Button>
         <Button
           variant="ghost"
-          disabled={!initial}
+          disabled={!initial || isBusy}
           onClick={() =>
-            void updateSettings(session, { resultsRevealAt: null }, { key: 'clear', success: 'Scheduled reveal cleared.' })
+            void run(
+              'clear',
+              () => updateSession({ data: buildSessionPayload(session, { resultsRevealAt: null }) }),
+              'Scheduled reveal cleared.',
+              { affectsBootstrap: session.isActive },
+            )
           }
         >
-          <CalendarX2Icon data-icon="inline-start" />
+          {isPending('clear') ? <Spinner data-icon="inline-start" /> : <CalendarX2Icon data-icon="inline-start" />}
           Clear schedule
         </Button>
       </div>

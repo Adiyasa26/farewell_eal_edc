@@ -1,40 +1,52 @@
-import { useCallback } from 'react'
-import { useAdminOptimistic, type AdminMutation } from './admin-optimistic'
+import { useRouter } from '@tanstack/react-router'
+import { useCallback, useState } from 'react'
+import { toast } from 'sonner'
+import { invalidateBootstrapCache } from '@/lib/bootstrap-cache'
+import { getErrorMessage } from '@/lib/format'
 
-export type { AdminMutation } from './admin-optimistic'
-
-type RunOptions<T> = Omit<AdminMutation<T>, 'key' | 'action' | 'success'>
+export interface AdminActionOptions {
+  /** Set true when the mutation changes active session data visible in `__root` bootstrap. */
+  affectsBootstrap?: boolean
+}
 
 /**
- * Admin mutations backed by the optimistic overlay. Nothing is frozen while a
- * request is in flight: `isPending(key)` only marks the control that started
- * it, and the dashboard refreshes in the background afterwards.
- *
- * - `mutate({ ... })` takes the full option set (optimistic patch, queue key, bootstrap flags).
- * - `run(key, action, success, options)` is shorthand for the same thing.
- * - `fire(mutation)` starts an optimistic mutation and returns `true` at once,
- *   so dialogs can close without waiting for the network.
+ * Runs an admin mutation with a pending key, toast feedback, and a route
+ * refresh so every panel re-reads the dashboard data. Resolves to `true` on
+ * success so dialogs know when to close.
  */
 export function useAdminAction() {
-  const { mutate, isPending, isSyncing, pendingCount } = useAdminOptimistic()
+  const router = useRouter()
+  const [pendingKey, setPendingKey] = useState<string | null>(null)
 
   const run = useCallback(
-    <T,>(
+    async <T,>(
       key: string,
       action: () => Promise<T>,
       success?: string | ((result: T) => string),
-      options: RunOptions<T> = {},
-    ): Promise<boolean> => mutate({ key, action, success, ...options }),
-    [mutate],
-  )
-
-  const fire = useCallback(
-    <T,>(mutation: AdminMutation<T>): Promise<boolean> => {
-      void mutate(mutation)
-      return Promise.resolve(true)
+      options?: AdminActionOptions,
+    ): Promise<boolean> => {
+      setPendingKey(key)
+      try {
+        const result = await action()
+        if (success) toast.success(typeof success === 'function' ? success(result) : success)
+        if (options?.affectsBootstrap) {
+          invalidateBootstrapCache()
+          await router.invalidate()
+        } else {
+          await router.invalidate({ filter: (match) => match.routeId === '/admin' })
+        }
+        return true
+      } catch (error) {
+        toast.error(getErrorMessage(error))
+        return false
+      } finally {
+        setPendingKey(null)
+      }
     },
-    [mutate],
+    [router],
   )
 
-  return { mutate, run, fire, isPending, isSyncing, pendingCount }
+  const isPending = useCallback((key: string) => pendingKey === key, [pendingKey])
+
+  return { run, pendingKey, isPending, isBusy: pendingKey !== null }
 }
