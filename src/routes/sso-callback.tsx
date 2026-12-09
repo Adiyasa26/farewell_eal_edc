@@ -1,5 +1,6 @@
 import { AuthenticateWithRedirectCallback } from '@clerk/tanstack-react-start'
 import { createFileRoute } from '@tanstack/react-router'
+import { useEffect } from 'react'
 import {
   Card,
   CardDescription,
@@ -7,6 +8,7 @@ import {
   CardTitle,
 } from '@/components/ui/card'
 import { Spinner } from '@/components/ui/spinner'
+import { invalidateBootstrapCache } from '@/lib/bootstrap-cache'
 
 export const Route = createFileRoute('/sso-callback')({
   head: () => ({ meta: [{ title: 'Signing you in…' }] }),
@@ -14,6 +16,10 @@ export const Route = createFileRoute('/sso-callback')({
 })
 
 function SsoCallbackPage() {
+  useEffect(() => {
+    invalidateBootstrapCache()
+  }, [])
+
   return (
     <div className="flex min-h-[calc(100svh-3.5rem)] items-center justify-center px-4 py-12">
       <Card className="w-full max-w-sm animate-in duration-300 fade-in">

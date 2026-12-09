@@ -10,10 +10,11 @@ import {
   people,
   sessionCategories,
   sessionDivisions,
+  sessionNominations,
   sessionVoters,
   sessions,
 } from '@/db/schema'
-import { gradeAllCategories, gradeCategory } from '@/lib/grading'
+import { gradeAllCategories, gradeCategory, type CategoryInput, type VoteInput } from '@/lib/grading'
 import { RESULTS_ACCESS_MODES, pickSelectedSession, type ResultsAccessMode } from '@/lib/session-access'
 import { requireAdmin } from '@/server/auth'
 import {
@@ -49,28 +50,67 @@ const dashboardSchema = z.object({ sessionId: uuid().optional() }).optional()
 export const getAdminDashboardData = createServerFn({ method: 'GET' })
   .validator(dashboardSchema)
   .handler(async ({ data }) => {
-    const admin = await requireAdmin()
+    const admin = await requireAdmin({ includeProfile: false })
     const db = getDb()
+    const requestedSessionId = data?.sessionId ?? null
 
-    await ensureDefaultSessionIfEmpty()
+    const [
+      initialSessionRows,
+      divisionRows,
+      peopleRows,
+      categoryRows,
+      initialSessionCategoryRows,
+      initialSessionDivisionRows,
+      voterStats,
+      prefetchedVoters,
+      prefetchedNominations,
+    ] = await Promise.all([
+      db.select().from(sessions).orderBy(desc(sessions.isActive), desc(sessions.createdAt)),
+      db.select().from(divisions).orderBy(asc(divisions.sortOrder), asc(divisions.name)),
+      db.select().from(people).orderBy(asc(people.name)),
+      db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.createdAt)),
+      db.select().from(sessionCategories),
+      db.select().from(sessionDivisions),
+      db
+        .select({
+          sessionId: sessionVoters.sessionId,
+          voters: count(),
+          submitted: sql<number>`count(*) filter (where ${sessionVoters.hasSubmitted})`.mapWith(Number),
+        })
+        .from(sessionVoters)
+        .groupBy(sessionVoters.sessionId),
+      requestedSessionId
+        ? db
+            .select({ divisionId: sessionVoters.divisionId, hasSubmitted: sessionVoters.hasSubmitted })
+            .from(sessionVoters)
+            .where(eq(sessionVoters.sessionId, requestedSessionId))
+        : Promise.resolve(null),
+      requestedSessionId
+        ? db
+            .select({
+              categoryId: sessionNominations.categoryId,
+              nomineePersonId: sessionNominations.nomineePersonId,
+              nomineeDivisionId: sessionNominations.nomineeDivisionId,
+              voterDivisionId: sessionNominations.voterDivisionId,
+            })
+            .from(sessionNominations)
+            .where(eq(sessionNominations.sessionId, requestedSessionId))
+        : Promise.resolve(null),
+    ])
 
-    const [sessionRows, divisionRows, peopleRows, categoryRows, sessionCategoryRows, sessionDivisionRows, voterStats] =
-      await Promise.all([
+    let sessionRows = initialSessionRows
+    let sessionCategoryRows = initialSessionCategoryRows
+    let sessionDivisionRows = initialSessionDivisionRows
+
+    // Only hit the first-boot seeder when no sessions exist at all.
+    if (sessionRows.length === 0) {
+      await ensureDefaultSessionIfEmpty()
+      ;[sessionRows, sessionCategoryRows, sessionDivisionRows] = await Promise.all([
         db.select().from(sessions).orderBy(desc(sessions.isActive), desc(sessions.createdAt)),
-        db.select().from(divisions).orderBy(asc(divisions.sortOrder), asc(divisions.name)),
-        db.select().from(people).orderBy(asc(people.name)),
-        db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.createdAt)),
         db.select().from(sessionCategories),
         db.select().from(sessionDivisions),
-        db
-          .select({
-            sessionId: sessionVoters.sessionId,
-            voters: count(),
-            submitted: sql<number>`count(*) filter (where ${sessionVoters.hasSubmitted})`.mapWith(Number),
-          })
-          .from(sessionVoters)
-          .groupBy(sessionVoters.sessionId),
       ])
+    }
 
     const voterStatsBySession = new Map(voterStats.map((row) => [row.sessionId, row]))
     const enabledCategoryCountBySession = countBy(
@@ -94,20 +134,39 @@ export const getAdminDashboardData = createServerFn({ method: 'GET' })
       }
     })
 
-    const selectedSession = pickSelectedSession(sessionList, data?.sessionId ?? null)
+    const selectedSession = pickSelectedSession(sessionList, requestedSessionId)
     const selectedId = selectedSession?.id ?? null
 
-    const [selectedVoters, gradingData] = selectedId
-      ? await Promise.all([
+    let selectedVoters: Array<{ divisionId: string; hasSubmitted: boolean }> = []
+    let selectedNominations: Array<{
+      categoryId: string
+      nomineePersonId: string
+      nomineeDivisionId: string
+      voterDivisionId: string
+    }> = []
+
+    if (selectedId) {
+      if (selectedId === requestedSessionId && prefetchedVoters !== null && prefetchedNominations !== null) {
+        selectedVoters = prefetchedVoters
+        selectedNominations = prefetchedNominations
+      } else {
+        ;[selectedVoters, selectedNominations] = await Promise.all([
           db
             .select({ divisionId: sessionVoters.divisionId, hasSubmitted: sessionVoters.hasSubmitted })
             .from(sessionVoters)
             .where(eq(sessionVoters.sessionId, selectedId)),
-          loadGradingInputs(selectedId, { onlyEnabledCategories: true }),
+          db
+            .select({
+              categoryId: sessionNominations.categoryId,
+              nomineePersonId: sessionNominations.nomineePersonId,
+              nomineeDivisionId: sessionNominations.nomineeDivisionId,
+              voterDivisionId: sessionNominations.voterDivisionId,
+            })
+            .from(sessionNominations)
+            .where(eq(sessionNominations.sessionId, selectedId)),
         ])
-      : [[], { categoryInputs: [], voteInputs: [] }]
-
-    const { results, summary } = gradeAllCategories(gradingData.categoryInputs, gradingData.voteInputs)
+      }
+    }
 
     const voterCountByDivision = countBy(selectedVoters, (row) => row.divisionId)
     const submittedCountByDivision = countBy(
@@ -117,9 +176,12 @@ export const getAdminDashboardData = createServerFn({ method: 'GET' })
     const peopleCountByDivision = countBy(peopleRows, (row) => row.divisionId)
 
     const categoryById = new Map(categoryRows.map((row) => [row.id, row]))
+    const divisionNameMap = new Map(divisionRows.map((d) => [d.id, d.name]))
+    const divisionSortMap = new Map(divisionRows.map((d) => [d.id, d.sortOrder]))
+    const personById = new Map(peopleRows.map((p) => [p.id, p]))
+
     const sessionCategoryList = sessionCategoryRows
       .filter((row) => row.sessionId === selectedId)
-      .sort((a, b) => a.sortOrder - b.sortOrder)
       .flatMap((row) => {
         const category = categoryById.get(row.categoryId)
         if (!category) return []
@@ -139,16 +201,51 @@ export const getAdminDashboardData = createServerFn({ method: 'GET' })
           },
         ]
       })
+      .sort((a, b) => a.sortOrder - b.sortOrder || a.title.localeCompare(b.title))
     const selectedCategoryIds = new Set(sessionCategoryList.map((row) => row.categoryId))
+
+    // Build grading inputs in memory from Round 1 rows + lightweight nomination rows.
+    const categoryInputs: CategoryInput[] = sessionCategoryList
+      .filter((row) => row.isEnabled)
+      .map((row) => ({
+        id: row.categoryId,
+        title: row.title,
+        description: row.description,
+        emoji: row.emoji,
+        sortOrder: row.sortOrder,
+        isActive: row.isEnabled,
+        adminTiebreakWinnerPersonId: row.adminTiebreakWinnerPersonId,
+        adminTiebreakNote: row.adminTiebreakNote,
+        adminTiebreakDecidedBy: row.adminTiebreakDecidedBy,
+        adminTiebreakDecidedAt: row.adminTiebreakDecidedAt,
+      }))
+
+    const enabledCategoryIdSet = new Set(categoryInputs.map((row) => row.id))
+    const voteInputs: VoteInput[] = []
+    for (const nom of selectedNominations) {
+      if (!enabledCategoryIdSet.has(nom.categoryId)) continue
+      const person = personById.get(nom.nomineePersonId)
+      const nomineeDivisionName = divisionNameMap.get(nom.nomineeDivisionId)
+      if (!person || nomineeDivisionName === undefined) continue
+      voteInputs.push({
+        categoryId: nom.categoryId,
+        nomineePersonId: nom.nomineePersonId,
+        nomineeName: person.name,
+        nomineeRoleTitle: person.roleTitle,
+        nomineeAvatarUrl: person.avatarUrl,
+        nomineeDivisionId: nom.nomineeDivisionId,
+        nomineeDivisionName,
+        voterDivisionId: nom.voterDivisionId,
+      })
+    }
+
+    const { results, summary } = gradeAllCategories(categoryInputs, voteInputs)
 
     const sessionDivisionIds = sessionDivisionRows
       .filter((row) => row.sessionId === selectedId)
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map((row) => row.divisionId)
     const selectedDivisionIds = new Set(sessionDivisionIds)
-
-    const divisionNameMap = new Map(divisionRows.map((d) => [d.id, d.name]))
-    const divisionSortMap = new Map(divisionRows.map((d) => [d.id, d.sortOrder]))
 
     const enrichedPeople = [...peopleRows]
       .sort((a, b) => {
@@ -236,7 +333,7 @@ const createSessionSchema = z.object({
 export const createSession = createServerFn({ method: 'POST' })
   .validator(createSessionSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     const sessionId = crypto.randomUUID()
 
@@ -244,8 +341,8 @@ export const createSession = createServerFn({ method: 'POST' })
     let categoryRows: Array<{ sessionId: string; categoryId: string; sortOrder: number; isEnabled: boolean }> = []
 
     if (data.copyFromSessionId) {
-      await requireSession(data.copyFromSessionId)
-      const [sourceDivisions, sourceCategories] = await Promise.all([
+      const [, sourceDivisions, sourceCategories] = await Promise.all([
+        requireSession(data.copyFromSessionId),
         db.select().from(sessionDivisions).where(eq(sessionDivisions.sessionId, data.copyFromSessionId)),
         db.select().from(sessionCategories).where(eq(sessionCategories.sessionId, data.copyFromSessionId)),
       ])
@@ -258,9 +355,13 @@ export const createSession = createServerFn({ method: 'POST' })
         isEnabled: row.isEnabled,
       }))
     } else {
-      const library = await buildFullLibrarySetupRows(sessionId)
-      if (data.includeAllDivisions ?? true) divisionRows = library.divisionRows
-      if (data.includeAllCategories ?? true) categoryRows = library.categoryRows
+      const includeAllDivisions = data.includeAllDivisions ?? true
+      const includeAllCategories = data.includeAllCategories ?? true
+      if (includeAllDivisions || includeAllCategories) {
+        const library = await buildFullLibrarySetupRows(sessionId)
+        if (includeAllDivisions) divisionRows = library.divisionRows
+        if (includeAllCategories) categoryRows = library.categoryRows
+      }
     }
 
     const activate = data.activate === true
@@ -303,7 +404,7 @@ const updateSessionSchema = z.object({
 export const updateSession = createServerFn({ method: 'POST' })
   .validator(updateSessionSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
     let revealAt: Date | null = null
@@ -336,7 +437,7 @@ const setActiveSessionSchema = z.object({ id: uuid().nullable() })
 export const setActiveSession = createServerFn({ method: 'POST' })
   .validator(setActiveSessionSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     const now = new Date()
 
@@ -364,7 +465,7 @@ const byIdSchema = z.object({ id: uuid() })
 export const deleteSession = createServerFn({ method: 'POST' })
   .validator(byIdSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     // Cascades session_categories, session_divisions, session_voters and
     // session_nominations; the reusable library is untouched.
@@ -391,10 +492,12 @@ async function nextSessionCategorySortOrder(sessionId: string): Promise<number> 
 export const addCategoryToSession = createServerFn({ method: 'POST' })
   .validator(sessionCategorySchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
-    await requireSession(data.sessionId)
-    const sortOrder = await nextSessionCategorySortOrder(data.sessionId)
+    const [, sortOrder] = await Promise.all([
+      requireSession(data.sessionId),
+      nextSessionCategorySortOrder(data.sessionId),
+    ])
 
     try {
       await db
@@ -411,7 +514,7 @@ export const addCategoryToSession = createServerFn({ method: 'POST' })
 export const removeCategoryFromSession = createServerFn({ method: 'POST' })
   .validator(sessionCategorySchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     // Votes already cast stay in session_nominations and return if the category is re-added.
     const deleted = await db
@@ -425,7 +528,7 @@ export const removeCategoryFromSession = createServerFn({ method: 'POST' })
 export const toggleSessionCategory = createServerFn({ method: 'POST' })
   .validator(sessionCategorySchema.extend({ isEnabled: z.boolean() }))
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     const [updated] = await db
       .update(sessionCategories)
@@ -444,7 +547,7 @@ const reorderSessionCategoriesSchema = z.object({
 export const reorderSessionCategories = createServerFn({ method: 'POST' })
   .validator(reorderSessionCategoriesSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     const now = new Date()
     await runBatch(
@@ -460,35 +563,38 @@ export const reorderSessionCategories = createServerFn({ method: 'POST' })
 
 async function applySessionDivisions(sessionId: string, divisionIds: string[]) {
   const db = getDb()
-  await requireSession(sessionId)
+  const [, current] = await Promise.all([
+    requireSession(sessionId),
+    db.select().from(sessionDivisions).where(eq(sessionDivisions.sessionId, sessionId)),
+  ])
 
   const wanted = new Set(divisionIds)
-  const current = await db.select().from(sessionDivisions).where(eq(sessionDivisions.sessionId, sessionId))
   const currentIds = new Set(current.map((row) => row.divisionId))
   const toRemove = current.filter((row) => !wanted.has(row.divisionId)).map((row) => row.divisionId)
   const toAdd = [...wanted].filter((id) => !currentIds.has(id))
 
-  if (toRemove.length > 0) {
-    // Voters already registered to a division keep it for this session's ballot.
-    const blocked = await db
-      .select({ divisionId: sessionVoters.divisionId, name: divisions.name, total: count() })
-      .from(sessionVoters)
-      .innerJoin(divisions, eq(sessionVoters.divisionId, divisions.id))
-      .where(and(eq(sessionVoters.sessionId, sessionId), inArray(sessionVoters.divisionId, toRemove)))
-      .groupBy(sessionVoters.divisionId, divisions.name)
-    if (blocked.length > 0) {
-      const names = blocked.map((row) => `${row.name} (${row.total})`).join(', ')
-      throw new Error(`Voters in this session are already registered to: ${names}. Those divisions must stay included.`)
-    }
-  }
-
-  const addRows =
+  const [blocked, addRows] = await Promise.all([
+    toRemove.length > 0
+      ? // Voters already registered to a division keep it for this session's ballot.
+        db
+          .select({ divisionId: sessionVoters.divisionId, name: divisions.name, total: count() })
+          .from(sessionVoters)
+          .innerJoin(divisions, eq(sessionVoters.divisionId, divisions.id))
+          .where(and(eq(sessionVoters.sessionId, sessionId), inArray(sessionVoters.divisionId, toRemove)))
+          .groupBy(sessionVoters.divisionId, divisions.name)
+      : Promise.resolve([]),
     toAdd.length > 0
-      ? await db
+      ? db
           .select({ id: divisions.id, sortOrder: divisions.sortOrder })
           .from(divisions)
           .where(inArray(divisions.id, toAdd))
-      : []
+      : Promise.resolve([]),
+  ])
+
+  if (blocked.length > 0) {
+    const names = blocked.map((row) => `${row.name} (${row.total})`).join(', ')
+    throw new Error(`Voters in this session are already registered to: ${names}. Those divisions must stay included.`)
+  }
 
   const queries: BatchItem<'pg'>[] = []
   if (toRemove.length > 0) {
@@ -514,23 +620,55 @@ async function applySessionDivisions(sessionId: string, divisionIds: string[]) {
 export const setSessionDivisions = createServerFn({ method: 'POST' })
   .validator(z.object({ sessionId: uuid(), divisionIds: z.array(uuid()) }))
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     return applySessionDivisions(data.sessionId, data.divisionIds)
   })
 
 export const toggleDivisionInSession = createServerFn({ method: 'POST' })
   .validator(z.object({ sessionId: uuid(), divisionId: uuid(), included: z.boolean() }))
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
-    const current = await db
-      .select({ divisionId: sessionDivisions.divisionId })
-      .from(sessionDivisions)
-      .where(eq(sessionDivisions.sessionId, data.sessionId))
-    const ids = new Set(current.map((row) => row.divisionId))
-    if (data.included) ids.add(data.divisionId)
-    else ids.delete(data.divisionId)
-    return applySessionDivisions(data.sessionId, [...ids])
+
+    if (data.included) {
+      const [, [division]] = await Promise.all([
+        requireSession(data.sessionId),
+        db
+          .select({ id: divisions.id, sortOrder: divisions.sortOrder })
+          .from(divisions)
+          .where(eq(divisions.id, data.divisionId))
+          .limit(1),
+      ])
+      if (!division) return { added: 0, removed: 0 }
+
+      const inserted = await db
+        .insert(sessionDivisions)
+        .values({ sessionId: data.sessionId, divisionId: division.id, sortOrder: division.sortOrder })
+        .onConflictDoNothing({ target: [sessionDivisions.sessionId, sessionDivisions.divisionId] })
+        .returning({ id: sessionDivisions.id })
+      return { added: inserted.length, removed: 0 }
+    }
+
+    const [, blocked] = await Promise.all([
+      requireSession(data.sessionId),
+      db
+        .select({ divisionId: sessionVoters.divisionId, name: divisions.name, total: count() })
+        .from(sessionVoters)
+        .innerJoin(divisions, eq(sessionVoters.divisionId, divisions.id))
+        .where(and(eq(sessionVoters.sessionId, data.sessionId), eq(sessionVoters.divisionId, data.divisionId)))
+        .groupBy(sessionVoters.divisionId, divisions.name),
+    ])
+
+    if (blocked.length > 0) {
+      const names = blocked.map((row) => `${row.name} (${row.total})`).join(', ')
+      throw new Error(`Voters in this session are already registered to: ${names}. Those divisions must stay included.`)
+    }
+
+    const deleted = await db
+      .delete(sessionDivisions)
+      .where(and(eq(sessionDivisions.sessionId, data.sessionId), eq(sessionDivisions.divisionId, data.divisionId)))
+      .returning({ id: sessionDivisions.id })
+    return { added: 0, removed: deleted.length }
   })
 
 // ---------------------------------------------------------------------------
@@ -547,15 +685,19 @@ const createDivisionSchema = z.object({
 export const createDivision = createServerFn({ method: 'POST' })
   .validator(createDivisionSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
-    let sortOrder = data.sortOrder
-    if (sortOrder === undefined) {
-      const existing = await db.select({ sortOrder: divisions.sortOrder }).from(divisions)
-      sortOrder = existing.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 1
-    }
-    if (data.attachToSessionId) await requireSession(data.attachToSessionId)
+    const [maxSortOrderRow] = await Promise.all([
+      data.sortOrder === undefined
+        ? db
+            .select({ max: sql<number>`coalesce(max(${divisions.sortOrder}), 0)`.mapWith(Number) })
+            .from(divisions)
+            .then((rows) => rows[0])
+        : Promise.resolve(null),
+      data.attachToSessionId ? requireSession(data.attachToSessionId) : Promise.resolve(null),
+    ])
+    const sortOrder = data.sortOrder ?? (maxSortOrderRow?.max ?? 0) + 1
 
     const id = crypto.randomUUID()
     const queries: BatchItem<'pg'>[] = [
@@ -585,7 +727,7 @@ const updateDivisionSchema = z.object({
 export const updateDivision = createServerFn({ method: 'POST' })
   .validator(updateDivisionSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
     try {
@@ -611,7 +753,7 @@ export const updateDivision = createServerFn({ method: 'POST' })
 export const deleteDivision = createServerFn({ method: 'POST' })
   .validator(byIdSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
     try {
@@ -633,7 +775,7 @@ const reorderSchema = z.object({ orderedIds: z.array(uuid()).min(1) })
 export const reorderDivisions = createServerFn({ method: 'POST' })
   .validator(reorderSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     const now = new Date()
     // Keep every session's division order in step with the library order.
@@ -660,7 +802,7 @@ const createPersonSchema = z.object({
 export const createPerson = createServerFn({ method: 'POST' })
   .validator(createPersonSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
     try {
@@ -693,20 +835,21 @@ const bulkCreatePeopleSchema = z.object({ divisionId: uuid(), names: z.array(z.s
 export const bulkCreatePeople = createServerFn({ method: 'POST' })
   .validator(bulkCreatePeopleSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
-    const [division] = await db
-      .select({ id: divisions.id })
-      .from(divisions)
-      .where(eq(divisions.id, data.divisionId))
-      .limit(1)
+    const [[division], existingPeople] = await Promise.all([
+      db
+        .select({ id: divisions.id })
+        .from(divisions)
+        .where(eq(divisions.id, data.divisionId))
+        .limit(1),
+      db
+        .select({ name: people.name })
+        .from(people)
+        .where(eq(people.divisionId, data.divisionId)),
+    ])
     if (!division) throw new Error('Selected division does not exist.')
-
-    const existingPeople = await db
-      .select({ name: people.name })
-      .from(people)
-      .where(eq(people.divisionId, data.divisionId))
     const existingNormalized = new Set(existingPeople.map((p) => p.name.trim().toLowerCase()))
 
     const seenInBatch = new Set<string>()
@@ -757,7 +900,7 @@ const updatePersonSchema = z.object({
 export const updatePerson = createServerFn({ method: 'POST' })
   .validator(updatePersonSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
     try {
@@ -791,7 +934,7 @@ export const updatePerson = createServerFn({ method: 'POST' })
 export const deletePerson = createServerFn({ method: 'POST' })
   .validator(byIdSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     const deleted = await db.delete(people).where(eq(people.id, data.id)).returning({ id: people.id })
     if (deleted.length === 0) throw new Error('Person not found.')
@@ -811,11 +954,17 @@ const categoryFieldsSchema = z.object({
 export const createCategory = createServerFn({ method: 'POST' })
   .validator(categoryFieldsSchema.extend({ attachToSessionId: uuid().nullable().optional() }))
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
-    const existing = await db.select({ sortOrder: categories.sortOrder }).from(categories)
-    const sortOrder = existing.reduce((max, row) => Math.max(max, row.sortOrder), 0) + 1
+    const [[maxSortOrderRow], , sessionSortOrder] = await Promise.all([
+      db
+        .select({ max: sql<number>`coalesce(max(${categories.sortOrder}), 0)`.mapWith(Number) })
+        .from(categories),
+      data.attachToSessionId ? requireSession(data.attachToSessionId) : Promise.resolve(null),
+      data.attachToSessionId ? nextSessionCategorySortOrder(data.attachToSessionId) : Promise.resolve(null),
+    ])
+    const sortOrder = (maxSortOrderRow?.max ?? 0) + 1
 
     const id = crypto.randomUUID()
     const queries: BatchItem<'pg'>[] = [
@@ -827,9 +976,7 @@ export const createCategory = createServerFn({ method: 'POST' })
         sortOrder,
       }),
     ]
-    if (data.attachToSessionId) {
-      await requireSession(data.attachToSessionId)
-      const sessionSortOrder = await nextSessionCategorySortOrder(data.attachToSessionId)
+    if (data.attachToSessionId && sessionSortOrder !== null) {
       queries.push(
         db.insert(sessionCategories).values({
           sessionId: data.attachToSessionId,
@@ -854,7 +1001,7 @@ export const createCategory = createServerFn({ method: 'POST' })
 export const updateCategory = createServerFn({ method: 'POST' })
   .validator(categoryFieldsSchema.extend({ id: uuid() }))
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
     const [updated] = await db
@@ -881,7 +1028,7 @@ export const updateCategory = createServerFn({ method: 'POST' })
 export const deleteCategory = createServerFn({ method: 'POST' })
   .validator(byIdSchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
     // Cascades to every session's ballot entry and the votes cast in it.
     const deleted = await db.delete(categories).where(eq(categories.id, data.id)).returning({ id: categories.id })
@@ -950,7 +1097,7 @@ export const setAdminTiebreakWinner = createServerFn({ method: 'POST' })
 export const clearAdminTiebreakWinner = createServerFn({ method: 'POST' })
   .validator(sessionCategorySchema)
   .handler(async ({ data }) => {
-    await requireAdmin()
+    await requireAdmin({ includeProfile: false })
     const db = getDb()
 
     const [updated] = await db

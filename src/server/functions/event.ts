@@ -179,7 +179,7 @@ const selectMyDivisionSchema = z.object({
 export const selectMyDivision = createServerFn({ method: 'POST' })
   .validator(selectMyDivisionSchema)
   .handler(async ({ data }) => {
-    const authCtx = await requireAuth()
+    const authCtx = await requireAuth({ includeAdmin: false })
     const session = await requireActiveSession()
     const db = getDb()
 
@@ -240,7 +240,7 @@ export const selectMyDivision = createServerFn({ method: 'POST' })
   })
 
 export const getNominationFormData = createServerFn({ method: 'GET' }).handler(async () => {
-  const authCtx = await requireAuth()
+  const authCtx = await requireAuth({ includeProfile: false, includeAdmin: false })
   const session = await requireActiveSession()
   const db = getDb()
 
@@ -335,7 +335,7 @@ const submitNominationsSchema = z.object({
 export const submitNominations = createServerFn({ method: 'POST' })
   .validator(submitNominationsSchema)
   .handler(async ({ data }) => {
-    const authCtx = await requireAuth()
+    const authCtx = await requireAuth({ includeProfile: false, includeAdmin: false })
     const session = await requireActiveSession()
     const db = getDb()
     const sql = getSqlClient()
@@ -455,7 +455,7 @@ const publicResultsSchema = z
 export const getPublicResults = createServerFn({ method: 'GET' })
   .validator(publicResultsSchema)
   .handler(async ({ data }) => {
-    const authCtx = await requireAuth()
+    const authCtx = await requireAuth({ includeProfile: false })
     const isAdmin = authCtx.isAdmin
 
     const activeSession = await getActiveSession()

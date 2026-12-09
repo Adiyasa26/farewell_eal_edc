@@ -14,6 +14,7 @@ import {
 import { Separator } from '@/components/ui/separator'
 import { Spinner } from '@/components/ui/spinner'
 import { LocalDateTime } from '@/components/local-date-time'
+import { invalidateBootstrapCache } from '@/lib/bootstrap-cache'
 import { pluralize } from '@/lib/format'
 import { Countdown } from './countdown'
 
@@ -41,6 +42,7 @@ export function ResultsLocked({
   async function refresh() {
     setRefreshing(true)
     try {
+      invalidateBootstrapCache()
       await router.invalidate()
     } finally {
       setRefreshing(false)

@@ -26,13 +26,12 @@ import { Spinner } from '@/components/ui/spinner'
 import type { AdminSessionSummary } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { createSession, deleteSession, setActiveSession, updateSession } from '@/server/functions/admin'
 import { ConfirmDeleteDialog } from './confirm-delete-dialog'
 import { PanelHeader } from './panel-header'
-import { CreateSessionDialog, type CreateSessionValues } from './session-dialogs'
-import { EditSessionDialog } from './session-dialogs'
-import { buildSessionPayload, resultsStatusLabel } from './session-utils'
+import { CreateSessionDialog, EditSessionDialog, type CreateSessionValues } from './session-dialogs'
+import { resultsStatusLabel } from './session-utils'
 import { useAdminAction } from './use-admin-action'
+import { useCreateSession, useSessionMutations } from './use-session-mutations'
 
 export function SessionsTab({
   sessions,
@@ -41,23 +40,7 @@ export function SessionsTab({
   sessions: AdminSessionSummary[]
   selectedSessionId: string | null
 }) {
-  const navigate = useNavigate()
-  const { run } = useAdminAction()
-
-  async function create(values: CreateSessionValues) {
-    let createdId: string | null = null
-    const ok = await run(
-      'create-session',
-      async () => {
-        const created = await createSession({ data: values })
-        createdId = created.id
-        return created
-      },
-      `Created “${values.name}”.`,
-    )
-    if (ok && createdId) void navigate({ to: '/admin', search: { session: createdId } })
-    return ok
-  }
+  const create = useCreateSession()
 
   return (
     <Card>
@@ -106,7 +89,8 @@ function SessionRow({
   onDuplicate: (values: CreateSessionValues) => Promise<boolean>
 }) {
   const navigate = useNavigate()
-  const { run, isPending, isBusy } = useAdminAction()
+  const { isPending } = useAdminAction()
+  const { setActive, updateSettings, remove } = useSessionMutations()
   const [editOpen, setEditOpen] = useState(false)
   const [duplicateOpen, setDuplicateOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -154,28 +138,23 @@ function SessionRow({
           <Button
             variant="ghost"
             size="sm"
-            disabled={isBusy}
-            onClick={() =>
-              void run('toggle-active', () => setActiveSession({ data: { id: null } }), 'Session deactivated.')
-            }
+            onClick={() => void setActive(null, { key: `toggle-active-${session.id}`, success: 'Session deactivated.' })}
           >
-            {isPending('toggle-active') ? <Spinner data-icon="inline-start" /> : <CirclePauseIcon data-icon="inline-start" />}
+            {isPending(`toggle-active-${session.id}`) ? <Spinner data-icon="inline-start" /> : <CirclePauseIcon data-icon="inline-start" />}
             Deactivate
           </Button>
         ) : (
           <Button
             variant="secondary"
             size="sm"
-            disabled={isBusy}
             onClick={() =>
-              void run(
-                'toggle-active',
-                () => setActiveSession({ data: { id: session.id } }),
-                `“${session.name}” is now live to voters.`,
-              )
+              void setActive(session.id, {
+                key: `toggle-active-${session.id}`,
+                success: `“${session.name}” is now live to voters.`,
+              })
             }
           >
-            {isPending('toggle-active') ? <Spinner data-icon="inline-start" /> : <RadioIcon data-icon="inline-start" />}
+            {isPending(`toggle-active-${session.id}`) ? <Spinner data-icon="inline-start" /> : <RadioIcon data-icon="inline-start" />}
             Activate
           </Button>
         )}
@@ -216,13 +195,10 @@ function SessionRow({
         open={editOpen}
         onOpenChange={setEditOpen}
         session={session}
-        onSave={(values) =>
-          run(
-            `edit-session-${session.id}`,
-            () => updateSession({ data: buildSessionPayload(session, values) }),
-            'Session updated.',
-          )
-        }
+        onSave={(values) => {
+          void updateSettings(session, values, { key: `edit-session-${session.id}`, success: 'Session updated.' })
+          return Promise.resolve(true)
+        }}
       />
       <CreateSessionDialog
         open={duplicateOpen}
@@ -243,10 +219,9 @@ function SessionRow({
             Library divisions, people and categories are kept. This cannot be undone.
           </>
         }
-        onConfirm={async () => {
-          const ok = await run(`delete-session-${session.id}`, () => deleteSession({ data: { id: session.id } }), 'Session deleted.')
-          if (ok && isSelected) void navigate({ to: '/admin', search: {} })
-          return ok
+        onConfirm={() => {
+          void remove(session, { isSelected })
+          return Promise.resolve(true)
         }}
       />
     </li>

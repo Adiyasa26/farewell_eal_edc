@@ -1,12 +1,13 @@
 import { GavelIcon, SaveIcon, XIcon } from 'lucide-react'
+import { useRouteContext } from '@tanstack/react-router'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field'
-import { Spinner } from '@/components/ui/spinner'
 import { Textarea } from '@/components/ui/textarea'
 import { LocalDateTime } from '@/components/local-date-time'
 import { ChoiceList, ChoiceOption } from '@/components/nomination/choice-option'
 import { PersonAvatar } from '@/components/person-avatar'
+import { patchTiebreak } from '@/lib/admin-optimistic-updates'
 import type { AdminSessionCategory } from '@/lib/app-types'
 import { optionLetter } from '@/lib/format'
 import type { CategoryResult } from '@/lib/grading'
@@ -27,7 +28,11 @@ export function TiebreakPicker({
   result: CategoryResult
   category: AdminSessionCategory | undefined
 }) {
-  const { run, isPending, isBusy } = useAdminAction()
+  const { fire } = useAdminAction()
+  const adminName = useRouteContext({
+    from: '__root__',
+    select: (context) => context.bootstrap.user?.displayName ?? context.bootstrap.user?.email ?? null,
+  })
   const finalists = result.tiedFinalists
   const currentPick =
     category?.adminTiebreakWinnerPersonId &&
@@ -85,35 +90,51 @@ export function TiebreakPicker({
 
       <div className="flex flex-wrap gap-2">
         <Button
-          disabled={!pick || isUnchanged || isBusy}
+          disabled={!pick || isUnchanged}
           onClick={() => {
             if (!pick) return
-            void run(
-              'save',
-              () =>
+            const trimmedNote = note.trim() || null
+            void fire({
+              key: `tiebreak-${result.categoryId}`,
+              action: () =>
                 setAdminTiebreakWinner({
-                  data: { sessionId, categoryId: result.categoryId, personId: pick, note: note.trim() || null },
+                  data: { sessionId, categoryId: result.categoryId, personId: pick, note: trimmedNote },
                 }),
-              currentPick ? 'Tie-breaker updated.' : 'Winner selected.',
-            )
+              optimistic: patchTiebreak(result.categoryId, {
+                adminTiebreakWinnerPersonId: pick,
+                adminTiebreakNote: trimmedNote,
+                adminTiebreakDecidedBy: adminName ?? category?.adminTiebreakDecidedBy ?? null,
+                adminTiebreakDecidedAt: new Date().toISOString(),
+              }),
+              queueKey: `tiebreak:${sessionId}:${result.categoryId}`,
+              coalesce: true,
+              success: currentPick ? 'Tie-breaker updated.' : 'Winner selected.',
+            })
           }}
         >
-          {isPending('save') ? <Spinner data-icon="inline-start" /> : <SaveIcon data-icon="inline-start" />}
+          <SaveIcon data-icon="inline-start" />
           {currentPick ? 'Update winner' : 'Set as winner'}
         </Button>
         {currentPick && (
           <Button
             variant="ghost"
-            disabled={isBusy}
             onClick={() =>
-              void run(
-                'clear',
-                () => clearAdminTiebreakWinner({ data: { sessionId, categoryId: result.categoryId } }),
-                'Tie-breaker cleared. The category is pending again.',
-              )
+              void fire({
+                key: `tiebreak-${result.categoryId}`,
+                action: () => clearAdminTiebreakWinner({ data: { sessionId, categoryId: result.categoryId } }),
+                optimistic: patchTiebreak(result.categoryId, {
+                  adminTiebreakWinnerPersonId: null,
+                  adminTiebreakNote: null,
+                  adminTiebreakDecidedBy: null,
+                  adminTiebreakDecidedAt: null,
+                }),
+                queueKey: `tiebreak:${sessionId}:${result.categoryId}`,
+                coalesce: true,
+                success: 'Tie-breaker cleared. The category is pending again.',
+              })
             }
           >
-            {isPending('clear') ? <Spinner data-icon="inline-start" /> : <XIcon data-icon="inline-start" />}
+            <XIcon data-icon="inline-start" />
             Clear decision
           </Button>
         )}

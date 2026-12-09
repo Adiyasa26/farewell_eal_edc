@@ -32,7 +32,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import {
   Table,
@@ -44,6 +43,16 @@ import {
 } from '@/components/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { PersonAvatar } from '@/components/person-avatar'
+import {
+  patchDeleteDivision,
+  patchDeletePerson,
+  patchDivisionsIncluded,
+  patchInsertDivision,
+  patchInsertPeople,
+  patchReorderDivisions,
+  patchUpdateDivision,
+  patchUpdatePerson,
+} from '@/lib/admin-optimistic-updates'
 import type { AdminDivision, AdminPerson, AdminSession } from '@/lib/app-types'
 import { pluralize } from '@/lib/format'
 import { moveItem } from '@/lib/session-access'
@@ -103,7 +112,7 @@ function DivisionsPanel({
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
-  const { run, isBusy, isPending } = useAdminAction()
+  const { mutate, fire } = useAdminAction()
   const includedCount = divisions.filter((division) => division.inSelectedSession).length
   const allIncluded = divisions.length > 0 && includedCount === divisions.length
 
@@ -113,7 +122,14 @@ function DivisionsPanel({
       index,
       offset,
     )
-    void run('reorder', () => reorderDivisions({ data: { orderedIds } }))
+    void mutate({
+      key: 'reorder-divisions',
+      action: () => reorderDivisions({ data: { orderedIds } }),
+      optimistic: patchReorderDivisions(orderedIds),
+      // One request at a time, newest order wins: an older response can never revert a newer click.
+      queueKey: 'reorder-divisions',
+      coalesce: true,
+    })
   }
 
   return (
@@ -131,19 +147,18 @@ function DivisionsPanel({
               <Button
                 size="sm"
                 variant="secondary"
-                disabled={isBusy}
-                onClick={() =>
-                  void run(
-                    'include-all',
-                    () =>
-                      setSessionDivisions({
-                        data: { sessionId: session.id, divisionIds: divisions.map((division) => division.id) },
-                      }),
-                    `Every division is included in ${session.name}.`,
-                  )
-                }
+                onClick={() => {
+                  const divisionIds = divisions.map((division) => division.id)
+                  void mutate({
+                    key: 'include-all',
+                    action: () => setSessionDivisions({ data: { sessionId: session.id, divisionIds } }),
+                    optimistic: patchDivisionsIncluded(session.id, divisionIds, true),
+                    queueKey: `session-divisions:${session.id}`,
+                    success: `Every division is included in ${session.name}.`,
+                  })
+                }}
               >
-                {isPending('include-all') ? <Spinner data-icon="inline-start" /> : <CheckCheckIcon data-icon="inline-start" />}
+                <CheckCheckIcon data-icon="inline-start" />
                 Include all
               </Button>
             )}
@@ -154,20 +169,15 @@ function DivisionsPanel({
                   Add
                 </Button>
               }
-              onSave={async (values) => {
-                let createdId: string | null = null
-                const ok = await run(
-                  'create-division',
-                  async () => {
-                    const created = await createDivision({ data: { ...values, attachToSessionId: session.id } })
-                    createdId = created.id
-                    return created
-                  },
-                  `Added “${values.name}” and included it in ${session.name}.`,
-                )
-                if (ok && createdId) onSelect(createdId)
-                return ok
-              }}
+              onSave={(values) =>
+                mutate({
+                  key: 'create-division',
+                  action: () => createDivision({ data: { ...values, attachToSessionId: session.id } }),
+                  onResult: (created) => patchInsertDivision(created, session.id),
+                  success: `Added “${values.name}” and included it in ${session.name}.`,
+                  onSuccess: (created) => onSelect(created.id),
+                })
+              }
             />
           </>
         }
@@ -194,10 +204,10 @@ function DivisionsPanel({
                   isSelected={division.id === selectedId}
                   canMoveUp={index > 0}
                   canMoveDown={index < divisions.length - 1}
-                  isBusy={isBusy}
                   onSelect={() => onSelect(division.id)}
                   onMove={(offset) => move(index, offset)}
-                  run={run}
+                  fire={fire}
+                  mutate={mutate}
                 />
               ))}
             </ul>
@@ -214,20 +224,20 @@ function DivisionRow({
   isSelected,
   canMoveUp,
   canMoveDown,
-  isBusy,
   onSelect,
   onMove,
-  run,
+  fire,
+  mutate,
 }: {
   session: AdminSession
   division: AdminDivision
   isSelected: boolean
   canMoveUp: boolean
   canMoveDown: boolean
-  isBusy: boolean
   onSelect: () => void
   onMove: (offset: -1 | 1) => void
-  run: ReturnType<typeof useAdminAction>['run']
+  fire: ReturnType<typeof useAdminAction>['fire']
+  mutate: ReturnType<typeof useAdminAction>['mutate']
 }) {
   const [editOpen, setEditOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
@@ -255,14 +265,18 @@ function DivisionRow({
           <span className="flex">
             <Switch
               checked={division.inSelectedSession}
-              disabled={isBusy}
               aria-label={`Include ${division.name} in ${session.name}`}
               onCheckedChange={(checked) =>
-                void run(
-                  `include-${division.id}`,
-                  () => toggleDivisionInSession({ data: { sessionId: session.id, divisionId: division.id, included: checked } }),
-                  checked ? `${division.name} is included in ${session.name}.` : `${division.name} is excluded from ${session.name}.`,
-                )
+                void mutate({
+                  key: `include-${division.id}`,
+                  action: () =>
+                    toggleDivisionInSession({ data: { sessionId: session.id, divisionId: division.id, included: checked } }),
+                  optimistic: patchDivisionsIncluded(session.id, [division.id], checked),
+                  queueKey: `session-divisions:${session.id}`,
+                  success: checked
+                    ? `${division.name} is included in ${session.name}.`
+                    : `${division.name} is excluded from ${session.name}.`,
+                })
               }
             />
           </span>
@@ -277,11 +291,11 @@ function DivisionRow({
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuGroup>
-            <DropdownMenuItem disabled={!canMoveUp || isBusy} onSelect={() => onMove(-1)}>
+            <DropdownMenuItem disabled={!canMoveUp} onSelect={() => onMove(-1)}>
               <ArrowUpIcon />
               Move up
             </DropdownMenuItem>
-            <DropdownMenuItem disabled={!canMoveDown || isBusy} onSelect={() => onMove(1)}>
+            <DropdownMenuItem disabled={!canMoveDown} onSelect={() => onMove(1)}>
               <ArrowDownIcon />
               Move down
             </DropdownMenuItem>
@@ -306,7 +320,14 @@ function DivisionRow({
         open={editOpen}
         onOpenChange={setEditOpen}
         onSave={(values) =>
-          run(`edit-division-${division.id}`, () => updateDivision({ data: { id: division.id, ...values } }), 'Division updated.')
+          fire({
+            key: `edit-division-${division.id}`,
+            action: () => updateDivision({ data: { id: division.id, ...values } }),
+            optimistic: patchUpdateDivision(division.id, values),
+            queueKey: `division:${division.id}`,
+            coalesce: true,
+            success: 'Division updated.',
+          })
         }
       />
       <ConfirmDeleteDialog
@@ -321,7 +342,13 @@ function DivisionRow({
           </>
         }
         onConfirm={() =>
-          run(`delete-division-${division.id}`, () => deleteDivision({ data: { id: division.id } }), 'Division deleted.')
+          fire({
+            key: `delete-division-${division.id}`,
+            action: () => deleteDivision({ data: { id: division.id } }),
+            optimistic: patchDeleteDivision(division.id),
+            queueKey: `division:${division.id}`,
+            success: 'Division deleted.',
+          })
         }
       />
     </li>
@@ -339,7 +366,7 @@ function PeoplePanel({
   divisions: AdminDivision[]
   people: AdminPerson[]
 }) {
-  const { run } = useAdminAction()
+  const { mutate, fire } = useAdminAction()
 
   if (!division) {
     return (
@@ -369,7 +396,14 @@ function PeoplePanel({
           Add person
         </Button>
       }
-      onSave={(values) => run('create-person', () => createPerson({ data: values }), `Added ${values.name}.`)}
+      onSave={(values) =>
+        mutate({
+          key: 'create-person',
+          action: () => createPerson({ data: values }),
+          onResult: (created) => patchInsertPeople([created]),
+          success: `Added ${values.name}.`,
+        })
+      }
     />
   )
 
@@ -383,14 +417,15 @@ function PeoplePanel({
         </Button>
       }
       onSave={(names) =>
-        run(
-          'bulk-add',
-          () => bulkCreatePeople({ data: { divisionId: division.id, names } }),
-          (result) =>
+        mutate({
+          key: 'bulk-add',
+          action: () => bulkCreatePeople({ data: { divisionId: division.id, names } }),
+          onResult: (result) => patchInsertPeople(result.created),
+          success: (result) =>
             result.skippedCount > 0
               ? `Added ${pluralize(result.createdCount, 'person', 'people')}, skipped ${result.skippedCount} duplicate${result.skippedCount === 1 ? '' : 's'}.`
               : `Added ${pluralize(result.createdCount, 'person', 'people')}.`,
-        )
+        })
       }
     />
   )
@@ -474,13 +509,16 @@ function PeoplePanel({
                           </Button>
                         }
                         onSave={(values) =>
-                          run(
-                            `edit-person-${person.id}`,
-                            () => updatePerson({ data: { id: person.id, ...values } }),
-                            values.divisionId !== person.divisionId
+                          fire({
+                            key: `edit-person-${person.id}`,
+                            action: () => updatePerson({ data: { id: person.id, ...values } }),
+                            optimistic: patchUpdatePerson(person.id, values),
+                            queueKey: `person:${person.id}`,
+                            coalesce: true,
+                            success: values.divisionId !== person.divisionId
                               ? `${values.name} moved to ${divisions.find((item) => item.id === values.divisionId)?.name ?? 'another division'}.`
                               : 'Person updated.',
-                          )
+                          })
                         }
                       />
                       <ConfirmDeleteDialog
@@ -493,7 +531,13 @@ function PeoplePanel({
                           </Button>
                         }
                         onConfirm={() =>
-                          run(`delete-person-${person.id}`, () => deletePerson({ data: { id: person.id } }), `${person.name} removed.`)
+                          fire({
+                            key: `delete-person-${person.id}`,
+                            action: () => deletePerson({ data: { id: person.id } }),
+                            optimistic: patchDeletePerson(person.id),
+                            queueKey: `person:${person.id}`,
+                            success: `${person.name} removed.`,
+                          })
                         }
                       />
                     </div>

@@ -1,12 +1,14 @@
 import { UserButton } from '@clerk/tanstack-react-start'
-import { Link } from '@tanstack/react-router'
+import { Link, useRouterState } from '@tanstack/react-router'
 import { LockIcon, LockOpenIcon, LogInIcon, ShieldCheckIcon, TrophyIcon } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ThemeToggle } from '@/components/theme-toggle'
 import type { AppBootstrap } from '@/lib/app-types'
+import { cn } from '@/lib/utils'
 
 const ACTIVE_LINK_PROPS = { className: 'bg-accent text-accent-foreground' }
 
@@ -85,6 +87,43 @@ export function AppHeader({
           )}
         </nav>
       </div>
+      <RouteLoadingBar />
     </header>
+  )
+}
+
+/** Transitions faster than this (cached or preloaded routes) never show the bar. */
+const LOADING_BAR_DELAY_MS = 150
+
+/**
+ * A 2px progress bar on the header's bottom edge for slow route transitions.
+ * Absolutely positioned, so it never shifts layout.
+ */
+function RouteLoadingBar() {
+  // Only real navigations: background `router.invalidate()` refreshes keep the same location.
+  const isLoading = useRouterState({
+    select: (state) => state.isLoading && state.location.href !== state.resolvedLocation?.href,
+  })
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    if (!isLoading) {
+      setVisible(false)
+      return
+    }
+    const timer = window.setTimeout(() => setVisible(true), LOADING_BAR_DELAY_MS)
+    return () => window.clearTimeout(timer)
+  }, [isLoading])
+
+  return (
+    <div
+      aria-hidden
+      className={cn(
+        'pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden transition-opacity duration-300',
+        visible ? 'opacity-100' : 'opacity-0',
+      )}
+    >
+      <div className={cn('h-full w-1/3 rounded-full bg-primary', visible && 'animate-route-loading')} />
+    </div>
   )
 }

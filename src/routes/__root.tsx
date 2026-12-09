@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/empty'
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { getCachedBootstrap, invalidateBootstrapCache } from '@/lib/bootstrap-cache'
 import { getClerkPublishableKey } from '@/lib/env'
 import { getErrorMessage } from '@/lib/format'
 import { getAppBootstrap } from '@/server/functions/event'
@@ -32,7 +33,7 @@ import appCss from '@/styles/app.css?url'
 
 export const Route = createRootRoute({
   beforeLoad: async () => {
-    const bootstrap = await getAppBootstrap()
+    const bootstrap = await getCachedBootstrap(() => getAppBootstrap())
     return { bootstrap }
   },
   head: () => ({
@@ -124,7 +125,12 @@ function RootErrorComponent({ error }: ErrorComponentProps) {
         </EmptyHeader>
         <EmptyContent>
           <div className="flex gap-2">
-            <Button onClick={() => router.invalidate()}>
+            <Button
+              onClick={() => {
+                invalidateBootstrapCache()
+                void router.invalidate()
+              }}
+            >
               <RefreshCwIcon data-icon="inline-start" />
               Try again
             </Button>

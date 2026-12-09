@@ -4,6 +4,7 @@ import { useCallback, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { Progress } from '@/components/ui/progress'
 import type { NominationDivision, NominationFormData, NominationPerson } from '@/lib/app-types'
+import { invalidateBootstrapCache } from '@/lib/bootstrap-cache'
 import { getErrorMessage } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { submitNominations } from '@/server/functions/event'
@@ -135,6 +136,7 @@ export function NominationWizard({ form }: { form: NominationFormData }) {
       })
       toast.success('Nominations submitted. Thank you for voting!')
       // Reloads the route, which now renders the locked receipt.
+      invalidateBootstrapCache()
       await router.invalidate()
     } catch (error) {
       toast.error(getErrorMessage(error))

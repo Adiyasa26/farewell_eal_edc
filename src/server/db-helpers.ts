@@ -258,28 +258,56 @@ export async function loadGradingInputs(
   options?: { onlyEnabledCategories?: boolean; categoryIds?: string[] },
 ): Promise<{ categoryInputs: CategoryInput[]; voteInputs: VoteInput[] }> {
   const db = getDb()
+  const requestedCategoryIds = options?.categoryIds
 
-  const sessionCategoryRows = await db
-    .select({
-      id: categories.id,
-      title: categories.title,
-      description: categories.description,
-      emoji: categories.emoji,
-      sortOrder: sessionCategories.sortOrder,
-      isEnabled: sessionCategories.isEnabled,
-      adminTiebreakWinnerPersonId: sessionCategories.adminTiebreakWinnerPersonId,
-      adminTiebreakNote: sessionCategories.adminTiebreakNote,
-      adminTiebreakDecidedBy: sessionCategories.adminTiebreakDecidedBy,
-      adminTiebreakDecidedAt: sessionCategories.adminTiebreakDecidedAt,
-    })
-    .from(sessionCategories)
-    .innerJoin(categories, eq(sessionCategories.categoryId, categories.id))
-    .where(eq(sessionCategories.sessionId, sessionId))
-    .orderBy(asc(sessionCategories.sortOrder), asc(categories.title))
+  const voteWhere =
+    requestedCategoryIds && requestedCategoryIds.length > 0
+      ? and(
+          eq(sessionNominations.sessionId, sessionId),
+          inArray(sessionNominations.categoryId, requestedCategoryIds),
+        )
+      : eq(sessionNominations.sessionId, sessionId)
+
+  const [sessionCategoryRows, allVoteRows] = await Promise.all([
+    db
+      .select({
+        id: categories.id,
+        title: categories.title,
+        description: categories.description,
+        emoji: categories.emoji,
+        sortOrder: sessionCategories.sortOrder,
+        isEnabled: sessionCategories.isEnabled,
+        adminTiebreakWinnerPersonId: sessionCategories.adminTiebreakWinnerPersonId,
+        adminTiebreakNote: sessionCategories.adminTiebreakNote,
+        adminTiebreakDecidedBy: sessionCategories.adminTiebreakDecidedBy,
+        adminTiebreakDecidedAt: sessionCategories.adminTiebreakDecidedAt,
+      })
+      .from(sessionCategories)
+      .innerJoin(categories, eq(sessionCategories.categoryId, categories.id))
+      .where(eq(sessionCategories.sessionId, sessionId))
+      .orderBy(asc(sessionCategories.sortOrder), asc(categories.title)),
+    requestedCategoryIds && requestedCategoryIds.length === 0
+      ? Promise.resolve([] as VoteInput[])
+      : db
+          .select({
+            categoryId: sessionNominations.categoryId,
+            nomineePersonId: sessionNominations.nomineePersonId,
+            nomineeName: people.name,
+            nomineeRoleTitle: people.roleTitle,
+            nomineeAvatarUrl: people.avatarUrl,
+            nomineeDivisionId: sessionNominations.nomineeDivisionId,
+            nomineeDivisionName: divisions.name,
+            voterDivisionId: sessionNominations.voterDivisionId,
+          })
+          .from(sessionNominations)
+          .innerJoin(people, eq(sessionNominations.nomineePersonId, people.id))
+          .innerJoin(divisions, eq(sessionNominations.nomineeDivisionId, divisions.id))
+          .where(voteWhere),
+  ])
 
   const filtered = sessionCategoryRows.filter((row) => {
     if (options?.onlyEnabledCategories && !row.isEnabled) return false
-    if (options?.categoryIds && !options.categoryIds.includes(row.id)) return false
+    if (requestedCategoryIds && !requestedCategoryIds.includes(row.id)) return false
     return true
   })
 
@@ -298,33 +326,14 @@ export async function loadGradingInputs(
       : null,
   }))
 
-  const targetCategoryIds = filtered.map((row) => row.id)
-  if (targetCategoryIds.length === 0) {
+  if (categoryInputs.length === 0) {
     return { categoryInputs, voteInputs: [] }
   }
 
-  const voteRows = await db
-    .select({
-      categoryId: sessionNominations.categoryId,
-      nomineePersonId: sessionNominations.nomineePersonId,
-      nomineeName: people.name,
-      nomineeRoleTitle: people.roleTitle,
-      nomineeAvatarUrl: people.avatarUrl,
-      nomineeDivisionId: sessionNominations.nomineeDivisionId,
-      nomineeDivisionName: divisions.name,
-      voterDivisionId: sessionNominations.voterDivisionId,
-    })
-    .from(sessionNominations)
-    .innerJoin(people, eq(sessionNominations.nomineePersonId, people.id))
-    .innerJoin(divisions, eq(sessionNominations.nomineeDivisionId, divisions.id))
-    .where(
-      and(
-        eq(sessionNominations.sessionId, sessionId),
-        inArray(sessionNominations.categoryId, targetCategoryIds),
-      ),
-    )
+  const targetCategoryIdSet = new Set(categoryInputs.map((row) => row.id))
+  const voteInputs = allVoteRows.filter((row) => targetCategoryIdSet.has(row.categoryId))
 
-  return { categoryInputs, voteInputs: voteRows }
+  return { categoryInputs, voteInputs }
 }
 
 export function extractPgErrorCode(error: unknown): string | undefined {

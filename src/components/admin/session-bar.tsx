@@ -14,9 +14,9 @@ import {
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
 import type { AdminSession, AdminSessionSummary } from '@/lib/app-types'
-import { createSession, setActiveSession } from '@/server/functions/admin'
 import { CreateSessionDialog } from './session-dialogs'
 import { useAdminAction } from './use-admin-action'
+import { useCreateSession, useSessionMutations } from './use-session-mutations'
 
 /** Which session is live to voters vs. which one this admin is managing. */
 export function SessionBar({
@@ -27,7 +27,9 @@ export function SessionBar({
   selectedSession: AdminSession
 }) {
   const navigate = useNavigate()
-  const { run, isPending, isBusy } = useAdminAction()
+  const { isPending } = useAdminAction()
+  const { setActive } = useSessionMutations()
+  const createSessionAndOpen = useCreateSession()
   const [createOpen, setCreateOpen] = useState(false)
   const activeSession = sessions.find((session) => session.isActive) ?? null
   const isLive = selectedSession.isActive
@@ -81,13 +83,11 @@ export function SessionBar({
             <Button
               variant="outline"
               size="sm"
-              disabled={isBusy}
               onClick={() =>
-                void run(
-                  'deactivate',
-                  () => setActiveSession({ data: { id: null } }),
-                  'Session deactivated. Voters see no active session.',
-                )
+                void setActive(null, {
+                  key: 'deactivate',
+                  success: 'Session deactivated. Voters see no active session.',
+                })
               }
             >
               {isPending('deactivate') ? <Spinner data-icon="inline-start" /> : <CirclePauseIcon data-icon="inline-start" />}
@@ -96,13 +96,11 @@ export function SessionBar({
           ) : (
             <Button
               size="sm"
-              disabled={isBusy}
               onClick={() =>
-                void run(
-                  'activate',
-                  () => setActiveSession({ data: { id: selectedSession.id } }),
-                  `“${selectedSession.name}” is now live to voters.`,
-                )
+                void setActive(selectedSession.id, {
+                  key: 'activate',
+                  success: `“${selectedSession.name}” is now live to voters.`,
+                })
               }
             >
               {isPending('activate') ? <Spinner data-icon="inline-start" /> : <RadioIcon data-icon="inline-start" />}
@@ -125,20 +123,7 @@ export function SessionBar({
                 New session
               </Button>
             }
-            onCreate={async (values) => {
-              let createdId: string | null = null
-              const ok = await run(
-                'create-session',
-                async () => {
-                  const created = await createSession({ data: values })
-                  createdId = created.id
-                  return created
-                },
-                `Created “${values.name}”.`,
-              )
-              if (ok && createdId) void navigate({ to: '/admin', search: { session: createdId } })
-              return ok
-            }}
+            onCreate={createSessionAndOpen}
           />
         </div>
       </CardContent>

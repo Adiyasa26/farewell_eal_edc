@@ -142,3 +142,17 @@
     }
   }
 }
+
+/* Header route-loading bar (see RouteLoadingBar in app-header.tsx). */
+@theme {
+  --animate-route-loading: route-loading 1.1s ease-in-out infinite;
+
+  @keyframes route-loading {
+    0% {
+      transform: translateX(-100%);
+    }
+    100% {
+      transform: translateX(300%);
+    }
+  }
+}

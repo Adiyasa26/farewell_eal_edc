@@ -13,6 +13,7 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty'
 import type { OnboardingDivision } from '@/lib/app-types'
+import { invalidateBootstrapCache } from '@/lib/bootstrap-cache'
 import { getErrorMessage, optionLetter, pluralize } from '@/lib/format'
 import { selectMyDivision } from '@/server/functions/event'
 import { ChoiceList, ChoiceOption } from './choice-option'
@@ -49,6 +50,7 @@ export function DivisionOnboarding({
     try {
       const profile = await selectDivision({ data: { divisionId: selectedId } })
       toast.success(`Welcome to the ballot, ${profile.divisionName}!`)
+      invalidateBootstrapCache()
       await router.invalidate()
     } catch (error) {
       toast.error(getErrorMessage(error))

@@ -1,4 +1,4 @@
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import {
   AwardIcon,
   BarChart3Icon,
@@ -29,9 +29,10 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/components/ui/empty'
+import { Spinner } from '@/components/ui/spinner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import type { AdminDashboardData } from '@/lib/app-types'
-import { createSession } from '@/server/functions/admin'
+import { AdminOptimisticProvider, useAdminOptimistic } from './admin-optimistic'
 import { CategoriesTab } from './categories-tab'
 import { DivisionsPeopleTab } from './divisions-people-tab'
 import { OverviewTab } from './overview-tab'
@@ -39,9 +40,18 @@ import { ResultsTab } from './results-tab'
 import { SessionBar } from './session-bar'
 import { CreateSessionDialog } from './session-dialogs'
 import { SessionsTab } from './sessions-tab'
-import { useAdminAction } from './use-admin-action'
+import { useCreateSession } from './use-session-mutations'
 
 export function AdminDashboard({ data }: { data: AdminDashboardData }) {
+  return (
+    <AdminOptimisticProvider data={data}>
+      <AdminDashboardView />
+    </AdminOptimisticProvider>
+  )
+}
+
+function AdminDashboardView() {
+  const { optimisticData: data, isSyncing } = useAdminOptimistic()
   const session = data.selectedSession
 
   return (
@@ -54,12 +64,25 @@ export function AdminDashboard({ data }: { data: AdminDashboardData }) {
             {data.divisions.length} divisions, {data.people.length} people and {data.libraryCategories.length} categories
           </p>
         </div>
-        {data.adminOrg.name && (
-          <Badge variant="secondary" className="max-w-full gap-1.5 px-2.5 py-1 text-sm">
-            <ShieldCheckIcon />
-            <span className="truncate">{data.adminOrg.name}</span>
-          </Badge>
-        )}
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          {isSyncing && (
+            <Badge
+              variant="outline"
+              role="status"
+              aria-live="polite"
+              className="gap-1.5 px-2.5 py-1 text-xs font-normal text-muted-foreground duration-300 animate-in fade-in"
+            >
+              <Spinner className="size-3" />
+              Syncing…
+            </Badge>
+          )}
+          {data.adminOrg.name && (
+            <Badge variant="secondary" className="max-w-full gap-1.5 px-2.5 py-1 text-sm">
+              <ShieldCheckIcon />
+              <span className="truncate">{data.adminOrg.name}</span>
+            </Badge>
+          )}
+        </div>
       </header>
 
       {session ? <SessionWorkspace data={data} session={session} /> : <NoSessions data={data} />}
@@ -176,8 +199,7 @@ function SessionWorkspace({
 }
 
 function NoSessions({ data }: { data: AdminDashboardData }) {
-  const navigate = useNavigate()
-  const { run } = useAdminAction()
+  const createSessionAndOpen = useCreateSession()
 
   return (
     <Empty className="border">
@@ -200,20 +222,7 @@ function NoSessions({ data }: { data: AdminDashboardData }) {
               Create session
             </Button>
           }
-          onCreate={async (values) => {
-            let createdId: string | null = null
-            const ok = await run(
-              'create-session',
-              async () => {
-                const created = await createSession({ data: values })
-                createdId = created.id
-                return created
-              },
-              `Created “${values.name}”.`,
-            )
-            if (ok && createdId) void navigate({ to: '/admin', search: { session: createdId } })
-            return ok
-          }}
+          onCreate={createSessionAndOpen}
         />
       </EmptyContent>
     </Empty>

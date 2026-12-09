@@ -104,7 +104,8 @@ export function ResultsTab({ data, session }: { data: AdminDashboardData; sessio
               <BreakdownTable candidates={result.candidates} />
               {needsDecision && (
                 <TiebreakPicker
-                  key={`${category?.adminTiebreakWinnerPersonId ?? 'none'}:${category?.adminTiebreakDecidedAt ?? ''}`}
+                  // Reset the form when the decision changes, but not when the optimistic timestamp is swapped for the server one.
+                  key={`${category?.adminTiebreakWinnerPersonId ?? 'none'}:${category?.adminTiebreakNote ?? ''}`}
                   sessionId={session.id}
                   result={result}
                   category={category}
