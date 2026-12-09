@@ -23,7 +23,8 @@ export function AppHeader({
   const eventName = bootstrap?.activeSession?.name ?? 'EAL EDC FAREWELL'
   const isSignedIn = Boolean(bootstrap?.user)
   const isAdmin = bootstrap?.isAdmin === true
-  const isResultsOpen = bootstrap?.activeSession?.isResultsOpen === true
+  const hasResults = bootstrap?.activeSession?.hasResults === true
+  const isResultsOpen = hasResults && bootstrap?.activeSession?.isResultsOpen === true
   const divisionName = bootstrap?.voterProfile?.divisionName ?? null
   const pendingPath = useRouterState({
     select: (state) =>
@@ -60,20 +61,35 @@ export function AppHeader({
         )}
 
         <nav className="ml-auto flex shrink-0 items-center gap-1">
-          {isSignedIn && (
-            <Button asChild variant="ghost" size="sm">
-              <Link to="/results" activeProps={ACTIVE_LINK_PROPS}>
-                {pendingPath === '/results' ? (
-                  <Spinner data-icon="inline-start" />
-                ) : isResultsOpen ? (
-                  <LockOpenIcon data-icon="inline-start" />
-                ) : (
-                  <LockIcon data-icon="inline-start" />
-                )}
-                Results
-              </Link>
-            </Button>
-          )}
+          {isSignedIn &&
+            (hasResults ? (
+              <Button asChild variant="ghost" size="sm">
+                <Link to="/results" activeProps={ACTIVE_LINK_PROPS}>
+                  {pendingPath === '/results' ? (
+                    <Spinner data-icon="inline-start" />
+                  ) : isResultsOpen ? (
+                    <LockOpenIcon data-icon="inline-start" />
+                  ) : (
+                    <LockIcon data-icon="inline-start" />
+                  )}
+                  Results
+                </Link>
+              </Button>
+            ) : (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span tabIndex={0} className="inline-flex cursor-not-allowed">
+                    <Button variant="ghost" size="sm" disabled>
+                      <LockIcon data-icon="inline-start" />
+                      Results
+                    </Button>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent className="max-w-xs text-center">
+                  No results yet — even admins cannot open results until at least one nomination is submitted.
+                </TooltipContent>
+              </Tooltip>
+            ))}
           {isSignedIn && isAdmin && (
             <Button asChild variant="ghost" size="sm">
               <Link to="/admin" activeProps={ACTIVE_LINK_PROPS}>

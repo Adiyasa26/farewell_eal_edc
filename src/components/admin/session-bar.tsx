@@ -13,6 +13,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { AdminSession, AdminSessionSummary } from '@/lib/app-types'
 import { cn } from '@/lib/utils'
 import { createSession, setActiveSession } from '@/server/functions/admin'
@@ -125,12 +126,28 @@ export function SessionBar({
               Set live
             </Button>
           )}
-          <Button asChild variant="outline" size="sm">
-            <Link to="/results" search={{ session: selectedSession.id, present: true }}>
-              <MonitorPlayIcon data-icon="inline-start" />
-              Present
-            </Link>
-          </Button>
+          {selectedSession.hasResults ? (
+            <Button asChild variant="outline" size="sm">
+              <Link to="/results" search={{ session: selectedSession.id, present: true }}>
+                <MonitorPlayIcon data-icon="inline-start" />
+                Present
+              </Link>
+            </Button>
+          ) : (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span tabIndex={0} className="inline-flex cursor-not-allowed">
+                  <Button variant="outline" size="sm" disabled>
+                    <MonitorPlayIcon data-icon="inline-start" />
+                    Present
+                  </Button>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent className="max-w-xs">
+                No results yet — even admins cannot open or present results until at least one ballot is submitted.
+              </TooltipContent>
+            </Tooltip>
+          )}
           <CreateSessionDialog
             open={createOpen}
             onOpenChange={setCreateOpen}

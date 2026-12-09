@@ -22,12 +22,14 @@ export function SubmissionReceipt({
   nominations,
   voterDivisionName,
   isResultsOpen,
+  hasResults,
 }: {
   eventName: string
   submittedAt: string | null
   nominations: SubmittedNomination[]
   voterDivisionName: string
   isResultsOpen: boolean
+  hasResults: boolean
 }) {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-4 py-12 sm:py-16">
@@ -79,13 +81,25 @@ export function SubmissionReceipt({
           <Separator />
         </CardContent>
         <CardFooter className="flex-col gap-3">
-          <Button asChild size="lg" className="w-full sm:w-auto">
-            <Link to="/results">
-              {isResultsOpen ? <LockOpenIcon data-icon="inline-start" /> : <LockIcon data-icon="inline-start" />}
-              {isResultsOpen ? 'See the winners' : 'See when results open'}
-              <ArrowRightIcon data-icon="inline-end" />
-            </Link>
-          </Button>
+          {hasResults ? (
+            <Button asChild size="lg" className="w-full sm:w-auto">
+              <Link to="/results">
+                {isResultsOpen ? <LockOpenIcon data-icon="inline-start" /> : <LockIcon data-icon="inline-start" />}
+                {isResultsOpen ? 'See the winners' : 'See when results open'}
+                <ArrowRightIcon data-icon="inline-end" />
+              </Link>
+            </Button>
+          ) : (
+            <Button size="lg" className="w-full sm:w-auto" disabled>
+              <LockIcon data-icon="inline-start" />
+              No results yet
+            </Button>
+          )}
+          {!hasResults && (
+            <p className="text-center text-xs text-muted-foreground">
+              Results stay disabled — even for admins — until active award categories have votes.
+            </p>
+          )}
           <p className="text-center text-xs text-muted-foreground">Ballots are one-time and cannot be resubmitted.</p>
         </CardFooter>
       </Card>

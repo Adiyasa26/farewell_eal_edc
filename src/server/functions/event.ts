@@ -17,6 +17,7 @@ import { decideResultsAccess, resolveResultsSessionId } from '@/lib/session-acce
 import { getAuthContext, requireAuth } from '@/server/auth'
 import {
   countEnabledSessionCategories,
+  countEnabledSessionNominations,
   countSubmittedVoters,
   getActiveSession,
   getSessionById,
@@ -49,7 +50,9 @@ export type BootstrapSession = Pick<
   | 'resultsRevealAt'
   | 'resultsAccessMode'
   | 'isResultsOpen'
->
+> & {
+  hasResults: boolean
+}
 
 async function requireActiveSession() {
   const session = await getActiveSession()
@@ -84,6 +87,17 @@ export const getAppBootstrap = createServerFn({ method: 'GET' }).handler(async (
 
   if (sessionRow) {
     const session = toPublicSession(sessionRow)
+    const [categoryCount, enabledVotesCount, profile] = await Promise.all([
+      countEnabledSessionCategories(session.id),
+      countEnabledSessionNominations(session.id),
+      authCtx.isSignedIn && authCtx.userId
+        ? getSessionVoterProfile(session.id, authCtx.userId)
+        : Promise.resolve(null),
+    ])
+    const hasResults = enabledVotesCount > 0
+    hasCategories = categoryCount > 0
+    voterProfile = profile
+
     activeSession = {
       id: session.id,
       name: session.name,
@@ -92,17 +106,9 @@ export const getAppBootstrap = createServerFn({ method: 'GET' }).handler(async (
       resultsOpen: session.resultsOpen,
       resultsRevealAt: session.resultsRevealAt,
       resultsAccessMode: session.resultsAccessMode,
-      isResultsOpen: session.isResultsOpen,
+      isResultsOpen: session.isResultsOpen && hasResults,
+      hasResults,
     }
-
-    const [categoryCount, profile] = await Promise.all([
-      countEnabledSessionCategories(session.id),
-      authCtx.isSignedIn && authCtx.userId
-        ? getSessionVoterProfile(session.id, authCtx.userId)
-        : Promise.resolve(null),
-    ])
-    hasCategories = categoryCount > 0
-    voterProfile = profile
 
     if (profile?.hasSubmitted && authCtx.userId) {
       submittedNominations = await getSubmittedNominationsForUser(session.id, authCtx.userId)
@@ -476,9 +482,10 @@ export const getPublicResults = createServerFn({ method: 'GET' })
       return { status: 'no_session' as const, isAdmin }
     }
 
-    const [totalCategories, totalSubmissions] = await Promise.all([
+    const [totalCategories, totalSubmissions, enabledVotesCount] = await Promise.all([
       countEnabledSessionCategories(session.id),
       countSubmittedVoters(session.id),
+      countEnabledSessionNominations(session.id),
     ])
     const resultsRevealAt = session.resultsRevealAt ? session.resultsRevealAt.toISOString() : null
     const base = {
@@ -493,8 +500,13 @@ export const getPublicResults = createServerFn({ method: 'GET' })
       accessMode: session.resultsAccessMode,
       isAdmin,
       isUnlocked: isResultsUnlocked(session),
+      hasResults: enabledVotesCount > 0,
       previewPresentation: data?.previewPresentation === true,
     })
+
+    if (decision.kind === 'no_results') {
+      return { status: 'no_results' as const, ...base, isAdmin }
+    }
 
     if (decision.kind === 'big_screen_only') {
       return { status: 'big_screen_only' as const, ...base, isAdmin: false as const }

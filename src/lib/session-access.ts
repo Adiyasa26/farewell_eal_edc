@@ -33,25 +33,30 @@ export function isSessionResultsPublic(session: SessionRevealState, now: Date = 
 }
 
 export type ResultsAccessDecision =
+  | { kind: 'no_results' }
   | { kind: 'big_screen_only' }
   | { kind: 'locked' }
   | { kind: 'open'; presentationMode: PresentationMode }
 
 /**
  * Decides what `/results` may return. Only `open` decisions carry winners,
- * candidates or vote counts.
+ * candidates or vote counts. Sessions without votes are always blocked — even
+ * for admins.
  */
 export function decideResultsAccess({
   accessMode,
   isAdmin,
   isUnlocked,
+  hasResults = true,
   previewPresentation = false,
 }: {
   accessMode: ResultsAccessMode | string
   isAdmin: boolean
   isUnlocked: boolean
+  hasResults?: boolean
   previewPresentation?: boolean
 }): ResultsAccessDecision {
+  if (!hasResults) return { kind: 'no_results' }
   if (normalizeResultsAccessMode(accessMode) === 'big_screen') {
     return isAdmin ? { kind: 'open', presentationMode: 'big_screen' } : { kind: 'big_screen_only' }
   }

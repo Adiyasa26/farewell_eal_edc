@@ -23,8 +23,9 @@ export function buildSessionPayload(session: SessionSettings, overrides: Partial
 }
 
 export function resultsStatusLabel(
-  session: Pick<AdminSessionSummary, 'resultsAccessMode' | 'isResultsOpen' | 'resultsRevealAt'>,
+  session: Pick<AdminSessionSummary, 'resultsAccessMode' | 'isResultsOpen' | 'resultsRevealAt' | 'hasResults'>,
 ): string {
+  if (!session.hasResults) return 'No results yet'
   if (session.resultsAccessMode === 'big_screen') return 'Big screen only'
   if (session.isResultsOpen) return 'Results public'
   if (session.resultsRevealAt) return 'Reveal scheduled'

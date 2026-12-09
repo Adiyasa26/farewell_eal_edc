@@ -59,14 +59,46 @@ describe('isSessionResultsPublic', () => {
 })
 
 describe('decideResultsAccess', () => {
-  it('big_screen: voters get the notice only, admins get the presenter', () => {
+  it('blocks everyone — including admins and big-screen previews — when there are no results yet', () => {
+    for (const accessMode of ['everyone', 'big_screen', 'legacy'] as const) {
+      for (const isAdmin of [false, true]) {
+        for (const isUnlocked of [false, true]) {
+          for (const previewPresentation of [false, true]) {
+            expect(
+              decideResultsAccess({
+                accessMode,
+                isAdmin,
+                isUnlocked,
+                hasResults: false,
+                previewPresentation,
+              }),
+            ).toEqual({ kind: 'no_results' })
+          }
+        }
+      }
+    }
+  })
+
+  it('big_screen: voters get the notice only, admins get the presenter once votes exist', () => {
     for (const isUnlocked of [true, false]) {
       for (const previewPresentation of [true, false]) {
         expect(
-          decideResultsAccess({ accessMode: 'big_screen', isAdmin: false, isUnlocked, previewPresentation }),
+          decideResultsAccess({
+            accessMode: 'big_screen',
+            isAdmin: false,
+            isUnlocked,
+            hasResults: true,
+            previewPresentation,
+          }),
         ).toEqual({ kind: 'big_screen_only' })
         expect(
-          decideResultsAccess({ accessMode: 'big_screen', isAdmin: true, isUnlocked, previewPresentation }),
+          decideResultsAccess({
+            accessMode: 'big_screen',
+            isAdmin: true,
+            isUnlocked,
+            hasResults: true,
+            previewPresentation,
+          }),
         ).toEqual({ kind: 'open', presentationMode: 'big_screen' })
       }
     }

@@ -15,6 +15,7 @@ export function ResultsTab({ data, session }: { data: AdminDashboardData; sessio
   const { results, summary } = data
   const categoryById = new Map(data.sessionCategories.map((category) => [category.categoryId, category]))
   const isBigScreen = session.resultsAccessMode === 'big_screen'
+  const hasResults = session.hasResults && summary.totalVotesCount > 0
 
   return (
     <div className="flex min-w-0 flex-col gap-6">
@@ -23,12 +24,19 @@ export function ResultsTab({ data, session }: { data: AdminDashboardData; sessio
           <h2 className="text-lg font-semibold tracking-tight">Live standings</h2>
           <p className="text-sm text-muted-foreground">{session.name}</p>
         </div>
-        <Button asChild className="w-full sm:w-auto">
-          <Link to="/results" search={{ session: session.id, present: true }}>
+        {hasResults ? (
+          <Button asChild className="w-full sm:w-auto">
+            <Link to="/results" search={{ session: session.id, present: true }}>
+              <MonitorPlayIcon data-icon="inline-start" />
+              Present on Big Screen
+            </Link>
+          </Button>
+        ) : (
+          <Button disabled className="w-full sm:w-auto">
             <MonitorPlayIcon data-icon="inline-start" />
             Present on Big Screen
-          </Link>
-        </Button>
+          </Button>
+        )}
       </div>
 
       {summary.pendingTiebreaksCount > 0 && (
@@ -46,23 +54,34 @@ export function ResultsTab({ data, session }: { data: AdminDashboardData; sessio
         </Alert>
       )}
 
-      <Alert>
-        {isBigScreen ? <TvIcon /> : session.isResultsOpen ? <LockOpenIcon /> : <LockIcon />}
-        <AlertTitle>
-          {isBigScreen
-            ? 'Results are presented on the big screen only'
-            : session.isResultsOpen
-              ? 'Results are public'
-              : 'Results are private'}
-        </AlertTitle>
-        <AlertDescription>
-          {pluralize(summary.totalVotesCount, 'vote')} across{' '}
-          {pluralize(summary.totalCategories, 'active category', 'active categories')}
-          {' · '}
-          {summary.resolvedCategoriesCount} resolved · {summary.pendingTiebreaksCount} pending ·{' '}
-          {summary.noVotesCategoriesCount} without votes
-        </AlertDescription>
-      </Alert>
+      {!hasResults ? (
+        <Alert>
+          <LockIcon />
+          <AlertTitle>No results yet — opening results is disabled</AlertTitle>
+          <AlertDescription>
+            No nominations have been submitted for this session yet. Results and big-screen presentation stay disabled —
+            even for admins — until at least one ballot is submitted.
+          </AlertDescription>
+        </Alert>
+      ) : (
+        <Alert>
+          {isBigScreen ? <TvIcon /> : session.isResultsOpen ? <LockOpenIcon /> : <LockIcon />}
+          <AlertTitle>
+            {isBigScreen
+              ? 'Results are presented on the big screen only'
+              : session.isResultsOpen
+                ? 'Results are public'
+                : 'Results are private'}
+          </AlertTitle>
+          <AlertDescription>
+            {pluralize(summary.totalVotesCount, 'vote')} across{' '}
+            {pluralize(summary.totalCategories, 'active category', 'active categories')}
+            {' · '}
+            {summary.resolvedCategoriesCount} resolved · {summary.pendingTiebreaksCount} pending ·{' '}
+            {summary.noVotesCategoriesCount} without votes
+          </AlertDescription>
+        </Alert>
+      )}
 
       {results.length === 0 && <p className="text-sm text-muted-foreground">No categories on this session’s ballot.</p>}
 

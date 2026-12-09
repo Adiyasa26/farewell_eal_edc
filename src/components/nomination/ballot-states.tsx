@@ -18,7 +18,7 @@ function CenteredState({ children }: { children: ReactNode }) {
   )
 }
 
-export function VotingClosedState({ isAdmin }: { isAdmin: boolean }) {
+export function VotingClosedState({ isAdmin, hasResults }: { isAdmin: boolean; hasResults: boolean }) {
   return (
     <CenteredState>
       <Empty className="max-w-md animate-in border duration-500 fade-in">
@@ -28,14 +28,23 @@ export function VotingClosedState({ isAdmin }: { isAdmin: boolean }) {
           </EmptyMedia>
           <EmptyTitle>Voting is closed</EmptyTitle>
           <EmptyDescription>
-            Nominations are not being accepted right now. Results will be shared once the organizers reveal them.
+            {hasResults
+              ? 'Nominations are not being accepted right now. Results will be shared once the organizers reveal them.'
+              : 'Nominations are not being accepted right now. No ballots were submitted yet, so results remain disabled — even for admins.'}
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
           <div className="flex flex-wrap justify-center gap-2">
-            <Button asChild>
-              <Link to="/results">Go to results</Link>
-            </Button>
+            {hasResults ? (
+              <Button asChild>
+                <Link to="/results">Go to results</Link>
+              </Button>
+            ) : (
+              <Button disabled>
+                <LockIcon data-icon="inline-start" />
+                No results yet
+              </Button>
+            )}
             {isAdmin && (
               <Button asChild variant="outline">
                 <Link to="/admin">Open Admin</Link>

@@ -175,6 +175,22 @@ export async function countSubmittedVoters(sessionId: string): Promise<number> {
   return row?.total ?? 0
 }
 
+export async function countEnabledSessionNominations(sessionId: string): Promise<number> {
+  const db = getDb()
+  const [row] = await db
+    .select({ total: count() })
+    .from(sessionNominations)
+    .innerJoin(
+      sessionCategories,
+      and(
+        eq(sessionCategories.sessionId, sessionNominations.sessionId),
+        eq(sessionCategories.categoryId, sessionNominations.categoryId),
+      ),
+    )
+    .where(and(eq(sessionNominations.sessionId, sessionId), eq(sessionCategories.isEnabled, true)))
+  return row?.total ?? 0
+}
+
 export async function getSessionVoterProfile(sessionId: string, clerkUserId: string) {
   const db = getDb()
   const [row] = await db

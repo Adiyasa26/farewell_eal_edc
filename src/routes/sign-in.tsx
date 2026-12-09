@@ -8,7 +8,6 @@ import {
   Card,
   CardContent,
   CardDescription,
-  CardFooter,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
@@ -110,11 +109,6 @@ function SignInPage() {
           {/* Clerk mounts its bot-protection challenge here when needed. */}
           <div id="clerk-captcha" />
         </CardContent>
-        <CardFooter className="justify-center">
-          <p className="text-center text-sm text-muted-foreground">
-            Use your company Google account. Each person can submit one ballot.
-          </p>
-        </CardFooter>
       </Card>
     </div>
   )

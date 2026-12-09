@@ -52,6 +52,7 @@ function HomePage() {
   }
 
   const { form } = data
+  const hasResults = bootstrap.activeSession?.hasResults === true
 
   if (form.hasSubmitted) {
     return (
@@ -61,11 +62,12 @@ function HomePage() {
         nominations={form.submittedNominations}
         voterDivisionName={form.voterDivision.name}
         isResultsOpen={bootstrap.activeSession?.isResultsOpen === true}
+        hasResults={hasResults}
       />
     )
   }
 
-  if (!form.votingOpen) return <VotingClosedState isAdmin={bootstrap.isAdmin} />
+  if (!form.votingOpen) return <VotingClosedState isAdmin={bootstrap.isAdmin} hasResults={hasResults} />
   if (form.categories.length === 0) return <NoCategoriesState isAdmin={bootstrap.isAdmin} />
 
   return <NominationWizard form={form} />

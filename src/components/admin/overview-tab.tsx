@@ -228,12 +228,25 @@ function ResultsAccessCard({ session }: { session: AdminSession }) {
             </Field>
           </FieldLabel>
         </RadioGroup>
-        <Button asChild>
-          <Link to="/results" search={{ session: session.id, present: true }}>
-            <MonitorPlayIcon data-icon="inline-start" />
-            Open Big Screen Presentation
-          </Link>
-        </Button>
+        {session.hasResults ? (
+          <Button asChild>
+            <Link to="/results" search={{ session: session.id, present: true }}>
+              <MonitorPlayIcon data-icon="inline-start" />
+              Open Big Screen Presentation
+            </Link>
+          </Button>
+        ) : (
+          <div className="flex flex-col gap-2">
+            <Button disabled>
+              <MonitorPlayIcon data-icon="inline-start" />
+              Open Big Screen Presentation
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              No nominations submitted yet. Even admins cannot open or present results until at least one ballot is
+              submitted.
+            </p>
+          </div>
+        )}
       </CardContent>
     </Card>
   )
@@ -246,64 +259,86 @@ function RevealCard({ session }: { session: AdminSession }) {
   const revealAtMs = session.resultsRevealAt ? new Date(session.resultsRevealAt).getTime() : null
   const schedulePassed = revealAtMs !== null && revealAtMs <= Date.now()
   const isOpen = session.isResultsUnlocked
+  const hasResults = session.hasResults
 
   let statusDetail: string
-  if (session.resultsOpen) statusDetail = 'Opened manually. Everyone can see the winners.'
+  if (!hasResults) statusDetail = 'No nominations submitted yet. Results stay disabled — even for admins — until at least one ballot is submitted.'
+  else if (session.resultsOpen) statusDetail = 'Opened manually. Everyone can see the winners.'
   else if (isOpen) statusDetail = 'Opened by the scheduled reveal time.'
   else if (session.resultsRevealAt) statusDetail = 'Locked until the scheduled reveal time.'
   else statusDetail = 'Locked. Voters see a countdown or a “coming soon” card.'
 
   return (
-    <Card className={isOpen ? 'border-primary/50' : undefined}>
+    <Card className={isOpen && hasResults ? 'border-primary/50' : undefined}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          {isOpen ? <LockOpenIcon className="size-4 text-primary" /> : <LockIcon className="size-4 text-muted-foreground" />}
+          {isOpen && hasResults ? (
+            <LockOpenIcon className="size-4 text-primary" />
+          ) : (
+            <LockIcon className="size-4 text-muted-foreground" />
+          )}
           Results reveal
         </CardTitle>
         <CardDescription>{statusDetail}</CardDescription>
         <CardAction>
-          <Badge variant={isOpen ? 'default' : 'outline'}>{isOpen ? 'Unlocked' : 'Locked'}</Badge>
+          <Badge variant={isOpen && hasResults ? 'default' : 'outline'}>
+            {!hasResults ? 'No results yet' : isOpen ? 'Unlocked' : 'Locked'}
+          </Badge>
         </CardAction>
       </CardHeader>
       <CardContent className={cn('flex flex-col gap-5 transition-opacity', isBusy && 'opacity-60')}>
         {isOpen ? (
-          <Button
-            variant="outline"
-            disabled={isBusy}
-            onClick={() =>
-              void run(
-                'lock',
-                () =>
-                  updateSession({
-                    data: buildSessionPayload(session, {
-                      resultsOpen: false,
-                      // A past reveal time would keep results unlocked, so clear it.
-                      resultsRevealAt: schedulePassed ? null : session.resultsRevealAt,
+          <div className="flex flex-col gap-2">
+            <Button
+              variant="outline"
+              disabled={isBusy}
+              onClick={() =>
+                void run(
+                  'lock',
+                  () =>
+                    updateSession({
+                      data: buildSessionPayload(session, {
+                        resultsOpen: false,
+                        // A past reveal time would keep results unlocked, so clear it.
+                        resultsRevealAt: schedulePassed ? null : session.resultsRevealAt,
+                      }),
                     }),
-                  }),
-                schedulePassed ? 'Results locked and the past reveal time was cleared.' : 'Results locked.',
-                { affectsBootstrap: session.isActive },
-              )
-            }
-          >
-            {isPending('lock') ? <Spinner data-icon="inline-start" /> : <LockIcon data-icon="inline-start" />}
-            Lock Results
-          </Button>
+                  schedulePassed ? 'Results locked and the past reveal time was cleared.' : 'Results locked.',
+                  { affectsBootstrap: session.isActive },
+                )
+              }
+            >
+              {isPending('lock') ? <Spinner data-icon="inline-start" /> : <LockIcon data-icon="inline-start" />}
+              Lock Results
+            </Button>
+            {!hasResults && (
+              <p className="text-xs text-muted-foreground">
+                Results remain blocked on /results (even for admins) until at least one nomination is submitted.
+              </p>
+            )}
+          </div>
         ) : (
-          <Button
-            disabled={isBusy}
-            onClick={() =>
-              void run(
-                'open',
-                () => updateSession({ data: buildSessionPayload(session, { resultsOpen: true }) }),
-                'Results are now public.',
-                { affectsBootstrap: session.isActive },
-              )
-            }
-          >
-            {isPending('open') ? <Spinner data-icon="inline-start" /> : <LockOpenIcon data-icon="inline-start" />}
-            Open Results Now
-          </Button>
+          <div className="flex flex-col gap-2">
+            <Button
+              disabled={isBusy || !hasResults}
+              onClick={() =>
+                void run(
+                  'open',
+                  () => updateSession({ data: buildSessionPayload(session, { resultsOpen: true }) }),
+                  'Results are now public.',
+                  { affectsBootstrap: session.isActive },
+                )
+              }
+            >
+              {isPending('open') ? <Spinner data-icon="inline-start" /> : <LockOpenIcon data-icon="inline-start" />}
+              Open Results Now
+            </Button>
+            {!hasResults && (
+              <p className="text-xs text-muted-foreground">
+                Disabled until at least one nomination is submitted — even admins cannot open empty results.
+              </p>
+            )}
+          </div>
         )}
 
         <Separator />

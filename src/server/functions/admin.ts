@@ -19,6 +19,7 @@ import { RESULTS_ACCESS_MODES, pickSelectedSession, type ResultsAccessMode } fro
 import { requireAdmin } from '@/server/auth'
 import {
   buildFullLibrarySetupRows,
+  countEnabledSessionNominations,
   ensureDefaultSessionIfEmpty,
   extractPgErrorCode,
   getSessionById,
@@ -62,6 +63,7 @@ export const getAdminDashboardData = createServerFn({ method: 'GET' })
       initialSessionCategoryRows,
       initialSessionDivisionRows,
       voterStats,
+      voteStats,
       prefetchedVoters,
       prefetchedNominations,
     ] = await Promise.all([
@@ -79,6 +81,21 @@ export const getAdminDashboardData = createServerFn({ method: 'GET' })
         })
         .from(sessionVoters)
         .groupBy(sessionVoters.sessionId),
+      db
+        .select({
+          sessionId: sessionNominations.sessionId,
+          votes: count(),
+        })
+        .from(sessionNominations)
+        .innerJoin(
+          sessionCategories,
+          and(
+            eq(sessionCategories.sessionId, sessionNominations.sessionId),
+            eq(sessionCategories.categoryId, sessionNominations.categoryId),
+          ),
+        )
+        .where(eq(sessionCategories.isEnabled, true))
+        .groupBy(sessionNominations.sessionId),
       requestedSessionId
         ? db
             .select({ divisionId: sessionVoters.divisionId, hasSubmitted: sessionVoters.hasSubmitted })
@@ -113,6 +130,7 @@ export const getAdminDashboardData = createServerFn({ method: 'GET' })
     }
 
     const voterStatsBySession = new Map(voterStats.map((row) => [row.sessionId, row]))
+    const votesBySession = new Map(voteStats.map((row) => [row.sessionId, row.votes]))
     const enabledCategoryCountBySession = countBy(
       sessionCategoryRows.filter((row) => row.isEnabled),
       (row) => row.sessionId,
@@ -124,13 +142,19 @@ export const getAdminDashboardData = createServerFn({ method: 'GET' })
 
     const sessionList = sessionRows.map((row) => {
       const stats = voterStatsBySession.get(row.id)
+      const votesCount = votesBySession.get(row.id) ?? 0
+      const hasResults = votesCount > 0
+      const publicSession = toPublicSession(row)
       return {
-        ...toPublicSession(row),
+        ...publicSession,
+        isResultsOpen: publicSession.isResultsOpen && hasResults,
         categoriesCount: categoryCountBySession.get(row.id) ?? 0,
         enabledCategoriesCount: enabledCategoryCountBySession.get(row.id) ?? 0,
         divisionsCount: divisionCountBySession.get(row.id) ?? 0,
         votersCount: stats?.voters ?? 0,
         submissionsCount: stats?.submitted ?? 0,
+        votesCount,
+        hasResults,
       }
     })
 
@@ -406,6 +430,17 @@ export const updateSession = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     await requireAdmin({ includeProfile: false })
     const db = getDb()
+
+    if (data.resultsOpen) {
+      const [existing, enabledVotes] = await Promise.all([
+        getSessionById(data.id),
+        countEnabledSessionNominations(data.id),
+      ])
+      if (!existing) throw new Error('Session not found.')
+      if (!existing.resultsOpen && enabledVotes === 0) {
+        throw new Error('Results cannot be opened yet — even by admins — until at least one nomination is submitted.')
+      }
+    }
 
     let revealAt: Date | null = null
     if (data.resultsRevealAt && data.resultsRevealAt.trim().length > 0) {

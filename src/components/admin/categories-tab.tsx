@@ -217,6 +217,7 @@ function SessionCategoriesCard({
                               data: { sessionId: session.id, categoryId: category.categoryId, isEnabled: checked },
                             }),
                           checked ? `“${category.title}” is on the ballot.` : `“${category.title}” is hidden.`,
+                          { affectsBootstrap: session.isActive },
                         )
                       }
                     />
@@ -258,6 +259,7 @@ function SessionCategoriesCard({
                               data: { sessionId: session.id, categoryId: category.categoryId },
                             }),
                           `Removed “${category.title}” from this session.`,
+                          { affectsBootstrap: session.isActive },
                         )
                       }
                     />
@@ -321,6 +323,7 @@ function AddFromLibraryDialog({ session, available }: { session: AdminSession; a
                         `add-${category.id}`,
                         () => addCategoryToSession({ data: { sessionId: session.id, categoryId: category.id } }),
                         `Added “${category.title}” to ${session.name}.`,
+                        { affectsBootstrap: session.isActive },
                       )
                     }
                   >
@@ -408,6 +411,7 @@ function LibraryCard({ session, libraryCategories }: { session: AdminSession; li
                           `attach-${category.id}`,
                           () => addCategoryToSession({ data: { sessionId: session.id, categoryId: category.id } }),
                           `Added “${category.title}” to ${session.name}.`,
+                          { affectsBootstrap: session.isActive },
                         )
                       }
                     >
@@ -451,6 +455,7 @@ function LibraryCard({ session, libraryCategories }: { session: AdminSession; li
                         `delete-${category.id}`,
                         () => deleteCategory({ data: { id: category.id } }),
                         'Category deleted from the library.',
+                        { affectsBootstrap: true },
                       )
                     }
                   />

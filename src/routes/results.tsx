@@ -3,6 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { NoSessionState } from '@/components/nomination/ballot-states'
 import { ResultsBigScreenNotice } from '@/components/results/results-big-screen-notice'
 import { ResultsLocked } from '@/components/results/results-locked'
+import { ResultsNoResults } from '@/components/results/results-no-results'
 import { ResultsShowcase } from '@/components/results/results-showcase'
 import { isUuid } from '@/lib/session-access'
 import { getPublicResults } from '@/server/functions/event'
@@ -55,6 +56,17 @@ function ResultsPage() {
   switch (data.status) {
     case 'no_session':
       return <NoSessionState isAdmin={data.isAdmin} />
+    case 'no_results':
+      return (
+        <ResultsNoResults
+          sessionId={data.sessionId}
+          eventName={data.eventName}
+          eventSubtitle={data.eventSubtitle}
+          totalSubmissions={data.totalSubmissions}
+          totalCategories={data.totalCategories}
+          isAdmin={data.isAdmin}
+        />
+      )
     case 'big_screen_only':
       return (
         <ResultsBigScreenNotice

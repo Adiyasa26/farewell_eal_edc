@@ -217,12 +217,19 @@ function SessionRow({
                 <CopyIcon />
                 Duplicate setup
               </DropdownMenuItem>
-              <DropdownMenuItem asChild>
-                <Link to="/results" search={{ session: session.id, present: true }}>
+              {session.hasResults ? (
+                <DropdownMenuItem asChild>
+                  <Link to="/results" search={{ session: session.id, present: true }}>
+                    <MonitorPlayIcon />
+                    Present on big screen
+                  </Link>
+                </DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem disabled>
                   <MonitorPlayIcon />
-                  Present on big screen
-                </Link>
-              </DropdownMenuItem>
+                  Present on big screen (no results)
+                </DropdownMenuItem>
+              )}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onSelect={() => setDeleteOpen(true)}>
