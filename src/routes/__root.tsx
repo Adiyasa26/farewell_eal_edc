@@ -12,6 +12,7 @@ import {
 import { CompassIcon, RefreshCwIcon, TriangleAlertIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { AppHeader } from '@/components/app-header'
+import { AuthSync } from '@/components/auth-sync'
 import { SetupChecklist } from '@/components/setup-checklist'
 import { ThemeProvider, themeInitScript } from '@/components/theme-provider'
 import { Button } from '@/components/ui/button'
@@ -77,6 +78,7 @@ function RootComponent() {
       afterSignOutUrl="/sign-in"
       appearance={{ theme: shadcn }}
     >
+      <AuthSync bootstrapUserId={bootstrap.user?.userId ?? null} />
       <AppHeader bootstrap={bootstrap} />
       <main>
         {bootstrap.envStatus.isFullyConfigured ? (
